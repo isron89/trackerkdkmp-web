@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <?!= include('Styles'); ?>
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><span id="appTitle">Tracker Pengecekan Lokasi KDKMP</span><small id="dataTs">Memuat data…</small></div>
+    <div class="sp"></div>
+    <button class="chip-btn bell" id="btnBell" hidden title="Notifikasi">🔔</button>
+    <button class="chip-btn" id="btnPetugas" title="Akun">👤 <span id="petugasName">Petugas</span></button>
+    <button class="chip-btn" id="btnRefresh" title="Muat ulang data">⟳</button>
+  </header>
+  <nav class="tabs" id="tabs">
+    <button data-v="dash" class="on">📊 Dashboard</button>
+    <button data-v="map">🗺️ Peta Sebaran</button>
+    <button data-v="list">📋 Daftar Lokasi</button>
+    <button data-v="trx">🧾 Transaksi Penyaluran</button>
+    <button data-v="rep">📑 Laporan PPT</button>
+    <button type="button" data-v="users" id="tabUsers" class="hide">Pengguna</button>
+    <button type="button" data-v="help">📘 Panduan</button>
+  </nav>
+
+  <section class="filters" id="filters">
+    <div class="bar">
+      <button class="btn sm" id="fToggle">☰ Filter <span id="fCount"></span></button>
+      <div class="scope" id="scopeTxt"></div>
+      <button class="btn sm" id="btnReset">Reset filter</button>
+    </div>
+    <div class="row">
+      <div><label>Regional</label><select data-f="reg"></select></div>
+      <div><label>SAM</label><select data-f="sam"></select></div>
+      <div><label>SBM</label><select data-f="sbm"></select></div>
+      <div><label>Provinsi</label><select data-f="prov"></select></div>
+      <div><label>Kab/Kota</label><select data-f="kab"></select></div>
+      <div><label>Kecamatan</label><select data-f="kec"></select></div>
+      <div><label>Desa/Kelurahan</label><select data-f="desa"></select></div>
+      <div><label>Posisi di alur</label><select data-f="stage"></select></div>
+      <div><label>Target prioritas 2026</label><select data-f="prio"></select></div>
+      <div><label>Cari nama / ID / kode pos</label><input id="fq" type="search" placeholder="mis. Koperasi Desa Rema atau 23773"></div>
+    </div>
+  </section>
+
+  <main>
+    <!-- DASHBOARD -->
+    <section class="view on" id="v-dash">
+      <div class="snap-row"><button type="button" class="btn sm snap-btn no-snap" data-snap="#flow" data-snap-t="Alur capaian lokasi KDKMP" title="Unduh grafik sebagai gambar (PNG)" aria-label="Unduh grafik sebagai gambar">🖼 PNG</button></div>
+      <div class="flow" id="flow"></div>
+      <div class="card cek-mon" id="cekMon"></div>
+      <div class="grid2">
+        <div class="card" id="funCard">
+          <h3 style="display:flex;gap:8px;align-items:center"><span style="flex:1">Corong capaian dari total lokasi</span><button type="button" class="btn sm snap-btn no-snap" data-snap="#funCard" data-snap-t="Corong capaian dari total lokasi" title="Unduh grafik sebagai gambar (PNG)" aria-label="Unduh grafik sebagai gambar">🖼 PNG</button></h3>
+          <div class="fun" id="funnel"></div>
+          <div class="hint">Lebar batang dibanding total target lokasi; angka ↓ adalah konversi dari tahap sebelumnya.</div>
+        </div>
+        <div class="card"><h3>Perlu perhatian</h3><div id="attn"></div></div>
+      </div>
+      <div class="card">
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px">
+          <h3 style="margin:0">Progres per</h3>
+          <select id="groupBy" class="btn sm" aria-label="Kelompokkan per">
+            <option value="reg">Regional</option><option value="sam">SAM</option><option value="sbm">SBM</option>
+            <option value="prov">Provinsi</option><option value="kab">Kab/Kota</option><option value="kec">Kecamatan</option><option value="desa">Desa/Kel</option>
+          </select>
+          <span class="muted" style="font-size:12px;flex:1">Tiap tahap dihitung terhadap target tahapnya. Klik baris untuk menelusuri.</span><button type="button" class="btn sm snap-btn no-snap" data-snap="#grpTable" data-snap-t="@grp" title="Unduh grafik sebagai gambar (PNG)" aria-label="Unduh grafik sebagai gambar">🖼 PNG</button>
+        </div>
+        <div class="tw"><table class="t" id="grpTable"></table></div>
+      </div>
+    </section>
+
+    <!-- PETA -->
+    <section class="view" id="v-map">
+      <div class="maptools">
+        <label class="muted">Warnai menurut</label>
+        <select id="colorBy" class="btn sm">
+          <option value="stage">Posisi di alur</option>
+          <option value="sv">Hasil survey</option>
+          <option value="op">Status gerai</option>
+          <option value="ol">Status outlet LPG</option>
+          <option value="po">Status PO (outlet operasional)</option>
+        </select>
+        <span class="muted" id="mapInfo" style="font-size:12px"></span>
+      </div>
+      <div id="map"></div>
+    </section>
+
+    <!-- DAFTAR -->
+    <section class="view" id="v-list">
+      <div class="list-tools">
+        <b id="listCount"></b>
+        <span class="sp" style="flex:1"></span>
+        <select id="listFoto" class="btn sm" title="Saring menurut foto survey"><option value="">Foto survey: semua</option><option value="ada">📷 Sudah ada foto survey</option><option value="belum">Belum ada foto survey</option></select>
+        <select id="listSort" class="btn sm">
+          <option value="nama">Urut: Nama</option>
+          <option value="upd">Urut: Update terbaru</option>
+          <option value="stage">Urut: Alur terendah</option>
+          <option value="cek">Urut: paling lama belum dicek</option>
+        </select>
+        <button class="btn sm" id="btnCsv">⬇ Unduh Excel</button>
+        <button type="button" class="btn sm" id="btnSurvey">⬇ Excel survey lengkap</button>
+        <button class="btn sm pri" id="btnDdms">⬇ Excel DDMS</button>
+        <button type="button" class="btn sm" id="btnDdmsReg">⬆ No. Registrasi DDMS</button><button type="button" class="btn sm" id="btnPrio" hidden>⬆ Target prioritas 2026</button><button type="button" class="btn sm" id="btnPrioUbah" hidden>± Ubah lokasi prioritas</button><button type="button" class="btn sm" id="btnSbmUbah" hidden>⇄ Koreksi SBM lokasi</button><button type="button" class="btn sm" id="btnLok" hidden>➕ Tambah lokasi</button><button type="button" class="btn sm" id="btnOps" hidden>⬆ Gerai / outlet operasional</button><button type="button" class="btn sm" id="btnAgenLog">⬇ Riwayat agen</button>
+      </div>
+      <div class="card" style="padding:0">
+        <div class="tw listt"><table class="t" id="listTable"></table></div>
+      </div>
+      <div class="cards" id="listCards"></div>
+      <div class="pager" id="pager"></div>
+    </section>
+
+    <!-- LAPORAN -->
+    <section class="view" id="v-users">
+      <div class="card">
+        <div class="um-bar"><h3 style="margin:0">Manajemen Pengguna</h3><span class="muted" id="umCount" style="font-size:12px"></span><span style="flex:1"></span>
+          <button type="button" class="btn sm" id="umReload" aria-label="Muat ulang">⟳</button><button type="button" class="btn sm" id="umBulk">⬆ Unggah massal</button><button type="button" class="btn sm" id="umPjs">⬆ Unggah Pjs SBM</button><button type="button" class="btn pri sm" id="umAdd">+ Tambah pengguna</button></div>
+        <div class="um-stats" id="umStats"></div>
+        <div class="um-filter"><input id="umQ" type="search" placeholder="Cari nama, email, jabatan, cakupan" aria-label="Cari pengguna">
+          <select id="umRole" aria-label="Filter role"><option value="">Semua role</option><option>Pusat</option><option>Region</option><option>SAM</option><option>SBM</option><option>Agen</option></select>
+          <select id="umStatus" aria-label="Filter status"><option value="">Semua status</option><option>Aktif</option><option>Nonaktif</option></select></div>
+        <div class="hint" id="umGap" style="margin-bottom:8px"></div>
+        <div class="tw"><table class="t" id="umTable"></table></div>
+        <div class="hint"><b id="umScope"></b> Role: <b>Pusat</b> = semua data + kelola semua pengguna • <b>Region</b> = KDKMP di regionalnya + kelola pengguna SAM/SBM/Agen/Manager di regional tsb • <b>SAM</b> = KDKMP di SAM-nya • <b>SBM</b> = KDKMP di SBM-nya • <b>Agen</b> = hanya menu Transaksi Penyaluran untuk PO agennya (SoldTo): update pengiriman, serah terima & penagihan • <b>Manager</b> (Manager KDKMP) = hanya satu halaman untuk melaporkan status gerai koperasinya (cakupan = ID KDKMP). Masuk memakai kode OTP yang dikirim ke email.</div>
+      </div>
+    </section>
+    <section class="view" id="v-trx">
+      <div class="tx-actbar"><span id="txSoldInfo"></span><span style="flex:1"></span><button type="button" class="btn sm pri" id="txBulkTop">⬆ Unggah PO / Update SoldTo agen</button></div>
+      <div class="card" id="txEval" hidden></div>
+      <div class="snap-row"><button type="button" class="btn sm snap-btn no-snap" data-snap="#txFlow" data-snap-t="Alur transaksi PO" title="Unduh grafik sebagai gambar (PNG)" aria-label="Unduh grafik sebagai gambar">🖼 PNG</button></div>
+      <div class="flow flow4" id="txFlow"></div>
+      <div class="tx-top">
+        <div class="card" id="txAging"></div>
+        <div class="card tx-help"><h3>Alur transaksi</h3><ol>
+          <li><b>PO</b> diterbitkan Agrinas ke agen untuk KDKMP yang outlet LPG 3 kg-nya sudah operasional.</li>
+          <li><b>Pengiriman</b> LPG 3 kg dari agen ke KDKMP, dikonfirmasi diterima.</li>
+          <li><b>Penagihan</b> dari agen ke Agrinas (invoice).</li>
+          <li><b>Pembayaran</b> dari Agrinas ke agen. Lewat jatuh tempo ditandai merah.</li></ol>
+          <div class="hint">Angka mengikuti filter wilayah/SAM/SBM di atas.</div></div>
+      </div>
+      <div class="card" id="txGeoCard">
+        <div class="um-bar"><h3 style="margin:0">Sebaran PO per lokasi</h3>
+          <select id="txLevel" class="btn sm" aria-label="Kelompokkan per"><option value="reg">Regional</option><option value="sam">SAM</option><option value="sbm">SBM</option><option value="prov">Provinsi</option><option value="kab">Kab/Kota</option><option value="kec">Kecamatan</option><option value="desa">Desa/Kel</option></select>
+          <select id="txPer" class="btn sm" aria-label="Periode"><option value="">Semua periode</option><option value="m0">Bulan ini</option><option value="m1">Bulan lalu</option><option value="d30">30 hari terakhir</option><option value="y0">Tahun ini</option><option value="c">Pilih tanggal…</option></select>
+          <span id="txPerC" hidden><input type="date" id="txPerFrom" class="btn sm" aria-label="Dari tanggal"> – <input type="date" id="txPerTo" class="btn sm" aria-label="Sampai tanggal"></span>
+          <select id="txPerBasis" class="btn sm" aria-label="Dasar periode"><option value="po">menurut tanggal PO</option><option value="kirim">menurut tanggal kirim</option></select>
+          <span style="flex:1"></span><button type="button" class="btn sm" id="txToMap">🗺️ Lihat di peta</button></div>
+        <div class="hint" style="margin:4px 0 8px">Mencakup KDKMP dengan outlet LPG 3 kg operasional dan KDKMP yang sudah punya PO. Tiap KDKMP diberi satu status menurut PO-nya yang paling tertinggal. Klik baris untuk menelusuri wilayah.</div>
+        <div class="hint" id="txPerInfo" style="margin:0 0 6px"></div><div class="tx-leg" id="txGeoLeg"></div>
+        <div class="tw"><table class="t" id="txGeo"></table></div>
+      </div>
+      <div class="card" id="txTabung"></div>
+      <div class="card" id="txList">
+        <div class="um-bar"><h3 style="margin:0" id="txTitle">Daftar PO</h3><span style="flex:1"></span>
+          <select id="txBatch" class="btn sm" aria-label="Batch PO" hidden></select><button type="button" class="btn sm" id="txReload" aria-label="Muat ulang">⟳</button><button type="button" class="btn sm" id="txCsv">⬇ CSV</button><button type="button" class="btn sm" id="txBulk">⬆ Unggah PO</button><button type="button" class="btn pri sm" id="txNew">+ PO baru</button></div>
+        <div class="tx-chips" id="txChips"></div>
+        <input id="txQ" type="search" class="tx-q" placeholder="Cari No PO, KDKMP, agen, invoice, No BA" aria-label="Cari PO">
+        <div class="tx-fil"><input id="txPo" type="search" placeholder="Filter No PO" aria-label="Filter No PO">
+          <select id="txAgenF" aria-label="Filter agen"></select>
+          <select id="txPay" aria-label="Status pembayaran"><option value="">Pembayaran: semua</option><option value="done">✔ Done (lunas)</option><option value="belum">Belum done</option></select>
+          <button type="button" class="btn sm" id="txFReset">Reset filter</button></div>
+        <div class="tx-paysum" id="txPaySum"></div>
+        <div class="tw"><table class="t" id="txTable"></table></div>
+        <div class="pager" id="txPager"></div>
+      </div>
+      <div class="card"><div class="um-bar"><h3 style="margin:0">Ringkasan per agen</h3><span class="muted" id="txAgenN" style="font-size:12px"></span></div>
+        <div class="hint" style="margin:4px 0 8px">Urut dari outstanding terbesar. Klik baris untuk melihat PO agen tersebut.</div>
+        <div class="tw"><table class="t" id="txAgen"></table></div><div class="pager" id="txAgenMore"></div></div>
+    </section>
+    <section class="view" id="v-help"><div class="card" id="helpBox"></div></section>
+    <section class="view" id="v-rep">
+      <div class="card">
+        <h3>Buat file PowerPoint otomatis</h3>
+        <p class="muted" style="margin-top:0">Isi PPT mengikuti data tracker terbaru dan <b>filter yang sedang aktif</b>. File dapat diunduh (.pptx) dan juga tersimpan sebagai Google Slides di Drive pemilik aplikasi.</p>
+        <div class="info" id="repScope"></div>
+        <div style="margin:14px 0 6px">
+          <label class="chk"><input type="checkbox" id="repMap" checked><span>Sertakan peta sebaran (titik KDKMP dengan peta dasar)</span></label>
+        </div>
+<div class="rep-opt" style="margin:0 0 10px;padding:10px 12px;border:1px solid var(--line);border-radius:10px">
+          <label class="chk"><input type="checkbox" id="repTren" checked><span>Slide <b>Tren bulanan MAP</b> — penerimaan, penyaluran, sell-through & stok akhir 12 bulan terakhir</span></label>
+          <label class="chk"><input type="checkbox" id="repEv"><span>Slide <b>Evidence gerai belum operasional</b> — sampling 1 lokasi per SAM (yang sudah ada foto survey), status PO & penyaluran</span></label>
+          <label class="chk" style="margin-left:24px"><input type="checkbox" id="repEvD"><span>+ 1 slide evidence detail per lokasi sampel (foto besar, data lokasi, catatan lapangan)</span></label>
+          <label style="display:block;margin-top:8px;font-size:13px">Slide <b>Profil gerai</b> (grafik harian MAP) untuk ID Tracker: <input id="repProf" placeholder="mis. KDK00001, KDK00025 (maks 20)" style="width:100%;margin-top:4px"></label>
+        </div>
+                <div class="muted" style="font-size:12px;margin-bottom:12px">Isi slide: sampul • ringkasan 3 tahap & corong • evaluasi outlet (SIMELON) • evidence & profil gerai (opsional) • peta sebaran • peta capaian survey per wilayah • tabel per Regional/SAM/SBM • tabel per wilayah • hasil survey & tindak lanjut • status gerai & kesiapan outlet • transaksi outlet (PO, kirim, tagih, bayar) • catatan data.</div>
+        <button class="btn pri" id="btnRep">📑 Buat PPT sekarang</button>
+        <img id="snapPrev" alt="Pratinjau peta">
+        <div class="rep-out" id="repOut"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- detail drawer -->
+  <div class="drawer" id="drawer">
+    <div class="scrim" data-close></div>
+    <div class="panel">
+      <div class="ph"><div><h2 id="dTitle"></h2><div id="dSub" style="font-size:12px;opacity:.8"></div></div><button class="x" data-close>×</button></div>
+      <div class="pc" id="dBody"></div>
+    </div>
+  </div>
+
+  <!-- form -->
+  <div class="fm" id="fm">
+    <div class="ph"><div><h2 id="fmTitle"></h2><div id="fmSub" style="font-size:12px;opacity:.8"></div></div><button class="x" id="fmClose">×</button></div>
+    <div class="body" id="fmBody"></div>
+    <div class="fbar"><span class="st" id="fmStatus"></span><button class="btn" id="fmCancel">Batal</button><button class="btn ok" id="fmSubmit">Simpan</button></div>
+  </div>
+
+  <div class="ovl" id="ovl"><div class="spin"></div><div id="ovlTxt">Memuat…</div></div>
+  <div class="toast" id="toast"></div>
+  <div class="login" id="login"><div class="lg-card">
+    <div class="lg-brand"><div class="lg-mark">KDKMP</div><h1>Tracker Pengecekan Lokasi KDKMP</h1><p>Masuk dengan email kantor yang terdaftar dan PIN 6 angka. Pertama kali (atau lupa PIN) kode OTP dikirim ke email Anda.</p></div>
+    <div id="lgStep1"><form id="lgForm1"><label for="lgEmail">Email</label><input id="lgEmail" type="email" autocomplete="email" placeholder="nama@pertamina.com" required><button class="btn pri lg-btn" id="lgSend" type="submit">Lanjut</button></form><div id="lgDemo" class="lg-demo"></div></div>
+    <div id="lgStepPin" hidden><form id="lgFormPin"><label for="lgPin">PIN 6 angka untuk <b id="lgPinTo"></b></label><input id="lgPin" type="password" inputmode="numeric" autocomplete="current-password" maxlength="6" placeholder="••••••" class="lg-code"><button class="btn pri lg-btn" id="lgPinGo" type="submit">Masuk</button></form>
+      <div class="lg-row"><button type="button" class="lnk" id="lgPinBack">← Ganti email</button><button type="button" class="lnk" id="lgForgot">Lupa PIN? Masuk dengan OTP</button></div></div>
+    <div id="lgStepSet" hidden><form id="lgFormSet"><div class="lg-set-t" id="lgSetT">Buat PIN supaya login berikutnya tidak perlu menunggu kode OTP</div>
+      <label for="lgPin1">PIN baru (6 angka)</label><input id="lgPin1" type="password" inputmode="numeric" autocomplete="new-password" maxlength="6" placeholder="••••••" class="lg-code">
+      <label for="lgPin2" style="margin-top:10px">Ulangi PIN</label><input id="lgPin2" type="password" inputmode="numeric" autocomplete="new-password" maxlength="6" placeholder="••••••" class="lg-code">
+      <button class="btn pri lg-btn" id="lgSetGo" type="submit">Simpan PIN &amp; masuk</button></form>
+      <div class="lg-row"><span></span><button type="button" class="lnk" id="lgSetSkip">Nanti saja</button></div></div>
+    <div id="lgStep2" hidden><form id="lgForm2"><label for="lgCode">Kode OTP dikirim ke <b id="lgTo"></b></label><input id="lgCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="••••••" class="lg-code"><button class="btn pri lg-btn" id="lgVerify" type="submit">Masuk</button></form>
+      <div class="lg-row"><button type="button" class="lnk" id="lgBack">← Ganti email</button><button type="button" class="lnk" id="lgResend" disabled>Kirim ulang</button></div></div>
+    <div class="lg-msg" id="lgMsg" role="status"></div>
+  </div></div>
+  <div class="modal" id="mAkun"><div class="box"><h3>Akun</h3><div class="info" id="akBody"></div>
+    <div class="ak-pin"><button type="button" class="btn sm" id="akPinBtn">🔑 Ubah PIN</button>
+      <form id="akPinForm" class="ue" hidden><label for="akPinOld">PIN lama</label><input id="akPinOld" type="password" inputmode="numeric" maxlength="6" autocomplete="current-password" placeholder="kosongkan bila belum punya PIN">
+        <div class="ue2"><div><label for="akPin1">PIN baru</label><input id="akPin1" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password"></div><div><label for="akPin2">Ulangi PIN baru</label><input id="akPin2" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password"></div></div>
+        <div class="hint" id="akPinMsg"></div><button type="submit" class="btn pri sm" id="akPinSave" style="margin-top:8px">Simpan PIN</button></form></div>
+    <div class="ue-act" style="margin-top:14px"><button type="button" class="btn" id="akClose">Tutup</button><span style="flex:1"></span><button type="button" class="btn pri" id="akLogout">Keluar</button></div></div></div>
+  <div class="fm" id="fmTx">
+    <div class="ph"><div><h2 id="txfTitle"></h2><div id="txfSub" style="font-size:12px;opacity:.8"></div></div><button class="x" id="txfClose" aria-label="Tutup">×</button></div>
+    <div class="body" id="txfBody"></div>
+    <div class="fbar"><span class="st" id="txfStatus"></span><button class="btn" id="txfCancel">Batal</button><button class="btn ok" id="txfSave">Simpan PO</button></div>
+  </div>
+  <div class="modal" id="mDdms"><div class="box"><h3>Unduh Excel pendaftaran DDMS</h3>
+    <div class="hint" style="margin-top:0">Format sesuai template <i>Data Pendaftaran Outlet KDKMP di DDMS</i>. Data diambil saat ini juga (paling update): wilayah + ID DDMS, kode pos, agen & SoldTo, koordinat, HP, dan isian <b>Data Pendaftaran DDMS</b> di form pengecekan. Jumlah tabung kontrak memakai qty PO terakhir bila belum diisi.</div>
+    <div class="info" style="margin:10px 0"><div><span>Lingkup filter</span><span id="ddmsScope"></span></div></div>
+    <div id="ddmsOpt"></div>
+    <div class="hint" id="ddmsMsg" role="status"></div>
+    <div class="ue-act"><span style="flex:1"></span><button type="button" class="btn" id="ddmsCancel">Batal</button><button type="button" class="btn pri" id="ddmsGo">⬇ Unduh Excel</button></div></div></div>
+  <div class="modal" id="mBulk"><div class="box bk-box"><h3 id="bkTitle"></h3>
+    <div class="hint" id="bkDesc" style="margin-top:0"></div>
+    <div class="bk-bar"><button type="button" class="btn sm" id="bkTpl">⬇ Template kosong</button><button type="button" class="btn sm" id="bkTpl2">⬇ Template berisi PO saat ini</button><button type="button" class="btn sm" id="bkTpl3" hidden>⬇ Template akun Agen (semua agen)</button><button type="button" class="btn sm" id="bkTpl4" hidden>⬇ Template akun Manager KDKMP (dari data lokasi)</button>
+      <label class="upl bk-up">📄 Pilih file Excel / CSV<input type="file" id="bkFile" accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></label></div>
+    <div class="hint" id="bkMsg" role="status"></div>
+    <div id="bkOut"></div>
+    <div class="ue-act"><span style="flex:1"></span><button type="button" class="btn" id="bkClose">Tutup</button><button type="button" class="btn pri" id="bkGo" hidden>Simpan</button></div></div></div>
+  <div class="modal fv" id="mFoto"><div class="box"><div class="fv-h"><div><b id="fvTitle"></b><div class="muted" id="fvSub" style="font-size:12px"></div></div><button type="button" class="btn sm" id="fvClose" aria-label="Tutup">✕</button></div>
+    <div class="fv-b" id="fvBody"></div>
+    <div class="fv-f"><button type="button" class="btn sm" id="fvPrev">‹ Sebelumnya</button><span id="fvPos" class="muted"></span><button type="button" class="btn sm" id="fvNext">Berikutnya ›</button><span style="flex:1"></span><a class="btn sm" id="fvDl" hidden>⬇ Unduh</a><a class="btn sm" id="fvDrive" target="_blank" rel="noopener" hidden>Buka di Drive</a></div></div></div>
+  <div class="modal" id="mLok"><div class="box"><h3>➕ Tambah lokasi KDKMP baru</h3><div class="hint" style="margin-top:-6px">ID dibuat otomatis (KDK nomor berikutnya). Banyak lokasi sekaligus? <a href="#" id="lkBulk">Unggah Excel</a></div><form id="lkForm" class="ue">
+    <label>Wilayah (Kepmendagri)</label>
+    <div class="lk-wil"><select id="lkProv" aria-label="Provinsi"></select><select id="lkKab" aria-label="Kabupaten/Kota"></select><select id="lkKec" aria-label="Kecamatan"></select><select id="lkDesa" aria-label="Desa/Kelurahan"></select></div>
+    <div class="hint">Kode desa: <b id="lkKode">-</b></div>
+    <label for="lkNama">Nama koperasi</label><input id="lkNama" type="text" placeholder="otomatis: Koperasi Desa &lt;nama desa&gt;">
+    <label for="lkSbm">SBM</label><select id="lkSbm"></select><div class="hint" id="lkOrg"></div>
+    <label for="lkKoord">Koordinat (lat, lng)</label><div style="display:flex;gap:6px"><input id="lkKoord" type="text" placeholder="-6.2088, 106.8456" style="flex:1"><button type="button" class="btn" id="lkGps">📍 Lokasi saya</button></div>
+    <label for="lkAlamat">Alamat</label><input id="lkAlamat" type="text">
+    <div class="ue2"><div><label for="lkMgr">Nama manajer / ketua</label><input id="lkMgr" type="text"></div><div><label for="lkHp">No HP</label><input id="lkHp" type="tel" inputmode="tel"></div></div>
+    <label for="lkNik">Kode KDKMP Agrinas (opsional)</label><input id="lkNik" type="text" placeholder="kosong = otomatis kdkmp_desa_kecamatan">
+    <label class="chk" style="margin-top:10px"><input type="checkbox" id="lkPr"><span>Langsung jadikan target prioritas 2026</span></label>
+    <div id="lkPrBox" hidden><div class="ue2"><div><label for="lkPrSt">Status prioritas</label><input id="lkPrSt" type="text" list="lkPrList" placeholder="Data Siap OPS (CC)"><datalist id="lkPrList"><option value="Data Siap OPS (CC)"><option value="Siap Fisik + Sarpras 7 - 8 (Database)"></datalist></div><div><label for="lkPic">PIC Agrinas</label><input id="lkPic" type="text"></div></div></div>
+    <div id="lkWarn"></div>
+    <div class="hint" id="lkMsg"></div>
+    <div class="ue-act"><span style="flex:1"></span><button type="button" class="btn" id="lkCancel">Batal</button><button type="submit" class="btn pri" id="lkSave">Tambah lokasi</button></div>
+  </form></div></div>
+  <div class="modal" id="mCek"><div class="box"><h3>⚙ Siklus survey ulang gerai belum operasional & tutup sementara</h3><form id="ckForm" class="ue">
+    <label for="ckHari">Survey ulang minimal tiap (hari)</label><input id="ckHari" type="number" min="1" max="60" required>
+    <div class="hint">Gerai berstatus Belum Operasional atau Tutup Sementara yang belum dicek ulang lebih dari jumlah hari ini ditandai <b>NEED UPDATE</b>.</div>
+    <label class="chk" style="margin-top:10px"><input type="checkbox" id="ckFoto"><span>Wajib foto terbaru — tanda NEED UPDATE hanya hilang bila survey ulang menyertakan foto</span></label>
+    <label for="ckEmail" style="margin-top:10px">Email pengingat ke PIC (SBM / SAM / Region / Pusat sesuai cakupan)</label>
+    <select id="ckEmail"><option value="off">Nonaktif</option><option value="mingguan">Tiap Senin, 07.00 WIB</option><option value="harian">Tiap hari, 07.00 WIB</option></select>
+    <div class="hint">Email berisi daftar lokasi NEED UPDATE di cakupan masing-masing; dikirim hanya bila ada lokasi yang perlu diperbarui.</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button type="button" class="btn sm" id="ckUji">✉ Kirim contoh ke email saya</button><button type="button" class="btn sm" id="ckSemua">📤 Kirim sekarang ke semua PIC</button></div>
+    <div class="hint" id="ckMsg"></div>
+    <div class="ue-act"><span style="flex:1"></span><button type="button" class="btn" id="ckCancel">Batal</button><button type="submit" class="btn pri">Simpan</button></div>
+  </form></div></div>
+  <div class="modal" id="mPrio"><div class="box"><h3 id="prTitle">Target prioritas</h3><div class="hint" id="prSub" style="margin-top:-6px"></div><form id="prForm" class="ue">
+    <label for="prYa">Target prioritas 2026</label><select id="prYa"><option value="Ya">Ya — masuk target prioritas</option><option value="Tidak">Tidak — bukan / dikeluarkan dari target</option></select>
+    <div id="prDet"><label for="prSt">Status prioritas</label><input id="prSt" type="text" list="prStList" placeholder="mis. Data Siap OPS (CC)"><datalist id="prStList"></datalist>
+      <label for="prPic">PIC Agrinas</label><input id="prPic" type="text" placeholder="1. Nama (0812-xxxx-xxxx)">
+      <label for="prKodim">Kodim</label><input id="prKodim" type="text" placeholder="mis. Kodim 0503/JB"></div>
+    <label for="prAlasan">Alasan perubahan (dicatat di Riwayat_Prioritas)</label><input id="prAlasan" type="text">
+    <div class="hint" id="prMsg"></div>
+    <div class="ue-act"><span style="flex:1"></span><button type="button" class="btn" id="prCancel">Batal</button><button type="submit" class="btn pri" id="prSave">Simpan</button></div>
+  </form></div></div>
+  <div class="modal" id="mUser"><div class="box"><h3 id="ueTitle"></h3><form id="ueForm" class="ue">
+    <label for="ueEmail">Email</label><input id="ueEmail" type="email" required>
+    <label for="ueNama">Nama</label><input id="ueNama" type="text" required>
+    <label for="ueJab">Jabatan</label><input id="ueJab" type="text" placeholder="mis. SBM Semarang VII Gas">
+    <div class="ue2"><div><label for="ueRole">Role</label><select id="ueRole"><option>Pusat</option><option>Region</option><option>SAM</option><option>SBM</option><option>Agen</option><option>Manager</option></select></div>
+      <div><label for="ueStatus">Status</label><select id="ueStatus"><option>Aktif</option><option>Nonaktif</option></select></div></div>
+    <label for="ueCak">Cakupan data</label><select id="ueCak"></select>
+    <div id="uePjsBox" hidden><label for="uePjsQ">Pjs SBM — SBM lain yang dipegang sementara (opsional)</label><input id="uePjsQ" type="search" placeholder="Cari SBM…"><div id="uePjs" class="pjs-list"></div></div>
+    <div class="hint" id="ueMsg"></div>
+    <div class="ue-act"><button type="button" class="btn" id="ueDel">Hapus</button><button type="button" class="btn" id="uePin">Reset PIN</button><span style="flex:1"></span><button type="button" class="btn" id="ueCancel">Batal</button><button type="submit" class="btn pri" id="ueSave">Simpan</button></div>
+  </form></div></div>
+
+  <?!= include('App'); ?>
+</body>
+</html>

@@ -1,0 +1,21 @@
+:root {
+  --navy: #0b2545;
+  --link: #1f5fbf;
+  font-family:
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    Roboto,
+    Arial,
+    sans-serif;
+  color: #1f2933;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+}
+a {
+  color: var(--link);
+}

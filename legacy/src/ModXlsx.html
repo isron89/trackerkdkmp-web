@@ -1,0 +1,229 @@
+<script>
+/* Modul Excel (tulis & baca) — dimuat saat unduh/unggah Excel (lihat loadMod di App.html) */
+/* ---------- XLSX mini: penulis file Excel tanpa library luar (zip + XML), untuk style tabel ---------- */
+var XLSX_MIN = (function () {
+  var CRC = (function () { var t = [], c; for (var n = 0; n < 256; n++) { c = n; for (var k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+  function crc32(b) { var c = 0xFFFFFFFF; for (var i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+  var enc = new TextEncoder();
+  function deflate(bytes) {
+    if (typeof CompressionStream === 'undefined') return Promise.resolve(null);
+    try {
+      var cs = new CompressionStream('deflate-raw'), w = cs.writable.getWriter(); w.write(bytes); w.close();
+      return new Response(cs.readable).arrayBuffer().then(function (ab) { return new Uint8Array(ab); }).catch(function () { return null; });
+    } catch (e) { return Promise.resolve(null); }
+  }
+  function zip(files) {   // files: [{name, data:Uint8Array}] -> Promise<Blob>
+    return Promise.all(files.map(function (f) { return deflate(f.data).then(function (z) { return { f: f, z: z && z.length < f.data.length ? z : null }; }); })).then(function (L) {
+      var parts = [], cen = [], off = 0;
+      L.forEach(function (x) {
+        var name = enc.encode(x.f.name), crc = crc32(x.f.data), data = x.z || x.f.data, method = x.z ? 8 : 0;
+        var h = new DataView(new ArrayBuffer(30));
+        h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint16(8, method, true);
+        h.setUint32(14, crc, true); h.setUint32(18, data.length, true); h.setUint32(22, x.f.data.length, true); h.setUint16(26, name.length, true);
+        parts.push(new Uint8Array(h.buffer), name, data);
+        var c = new DataView(new ArrayBuffer(46));
+        c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true); c.setUint16(10, method, true);
+        c.setUint32(16, crc, true); c.setUint32(20, data.length, true); c.setUint32(24, x.f.data.length, true); c.setUint16(28, name.length, true); c.setUint32(42, off, true);
+        cen.push(new Uint8Array(c.buffer), name);
+        off += 30 + name.length + data.length;
+      });
+      var size = cen.reduce(function (a, b) { return a + b.length; }, 0), e = new DataView(new ArrayBuffer(22));
+      e.setUint32(0, 0x06054b50, true); e.setUint16(8, L.length, true); e.setUint16(10, L.length, true); e.setUint32(12, size, true); e.setUint32(16, off, true);
+      return new Blob(parts.concat(cen, [new Uint8Array(e.buffer)]), { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    });
+  }
+  function x(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, ''); }
+  function col(n) { var s = ''; n++; while (n) { var m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; }
+  /* gaya: daftar {fill:'FFRRGGBB', bold, italic, size, color, border, text, center, wrap} → indeks cellXfs */
+  /* setiap file Excel yang diunduh: penanda RAHASIA (header cetak) + sheet "Catatan" berisi pengunduh & waktu — UU 27/2022 PDP */
+  function pdpNote() {
+    var u = typeof USER !== 'undefined' && USER ? USER : {}, t = new Date().toLocaleString('id-ID'), who = (u.nama || '') + (u.email ? ' <' + u.email + '>' : '');
+    return { who: who, t: t, sheet: { name: 'Catatan', widths: [110], rows: [
+      { cells: ['RAHASIA — file ini dapat berisi data pribadi (nama, email, nomor HP, dsb.) yang dilindungi UU 27/2022 tentang Pelindungan Data Pribadi.'] },
+      { cells: ['Gunakan hanya untuk keperluan program KDKMP. Jangan diteruskan ke pihak yang tidak berwenang atau diunggah ke tempat umum; hapus bila sudah tidak diperlukan.'] },
+      { cells: [''] }, { cells: ['Diunduh oleh: ' + (who || '-')] }, { cells: ['Waktu unduh: ' + t] }, { cells: ['Sumber: Tracker KDKMP'] }] } };
+  }
+  function build(sheets, styles, opts) {
+    var note = opts && opts.noNote ? null : pdpNote();
+    if (note) sheets = sheets.concat([note.sheet]);
+    var hf = note ? '<headerFooter><oddHeader>&amp;L&amp;8RAHASIA – berisi data pribadi (UU 27/2022)</oddHeader><oddFooter>&amp;L&amp;8Diunduh ' + x(note.who) + ' • ' + x(note.t) + '&amp;R&amp;8&amp;P/&amp;N</oddFooter></headerFooter>' : '';
+    var fonts = ['<font><sz val="11"/><name val="Calibri"/></font>'], fills = ['<fill><patternFill patternType="none"/></fill>', '<fill><patternFill patternType="gray125"/></fill>'];
+    var xfs = ['<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'];
+    styles.forEach(function (s) {
+      var fi = 0, fl = 0;
+      if (s.bold || s.italic || s.size || s.color) { fonts.push('<font>' + (s.bold ? '<b/>' : '') + (s.italic ? '<i/>' : '') + '<sz val="' + (s.size || 11) + '"/>' + (s.color ? '<color rgb="' + s.color + '"/>' : '') + '<name val="Calibri"/></font>'); fi = fonts.length - 1; }
+      if (s.fill) { fills.push('<fill><patternFill patternType="solid"><fgColor rgb="' + s.fill + '"/><bgColor indexed="64"/></patternFill></fill>'); fl = fills.length - 1; }
+      xfs.push('<xf numFmtId="' + (s.text ? 49 : s.pct ? 10 : s.num ? 3 : 0) + '" fontId="' + fi + '" fillId="' + fl + '" borderId="' + (s.border ? 1 : 0) + '" xfId="0"' + (fi ? ' applyFont="1"' : '') + (fl ? ' applyFill="1"' : '') +
+        (s.border ? ' applyBorder="1"' : '') + ((s.text || s.pct || s.num) ? ' applyNumberFormat="1"' : '') + ((s.center || s.wrap || s.right) ? ' applyAlignment="1"><alignment' + (s.center ? ' horizontal="center" vertical="center"' : s.right ? ' horizontal="right" vertical="center"' : '') + (s.wrap ? ' wrapText="1"' : '') + '/></xf>' : '/>'));
+    });
+    var b = '<border><left style="thin"><color rgb="FFBFBFBF"/></left><right style="thin"><color rgb="FFBFBFBF"/></right><top style="thin"><color rgb="FFBFBFBF"/></top><bottom style="thin"><color rgb="FFBFBFBF"/></bottom><diagonal/></border>';
+    var stylesXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+      '<fonts count="' + fonts.length + '">' + fonts.join('') + '</fonts><fills count="' + fills.length + '">' + fills.join('') + '</fills>' +
+      '<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border>' + b + '</borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
+      '<cellXfs count="' + xfs.length + '">' + xfs.join('') + '</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
+    var files = [];
+    sheets.forEach(function (sh, si) {
+      var rows = [];
+      (sh.rows || []).forEach(function (r, ri) {
+        if (!r) return;
+        var cells = [];
+        r.cells.forEach(function (c, ci) {
+          if (c == null) return;
+          var o = typeof c === 'object' && !(c instanceof Date) ? c : { v: c }, ref = col(ci) + (ri + 1), s = o.s ? ' s="' + o.s + '"' : '';
+          if (o.v === '' || o.v == null) { if (o.s) cells.push('<c r="' + ref + '"' + s + '/>'); return; }
+          if (typeof o.v === 'number' && isFinite(o.v)) cells.push('<c r="' + ref + '"' + s + '><v>' + o.v + '</v></c>');
+          else cells.push('<c r="' + ref + '"' + s + ' t="inlineStr"><is><t xml:space="preserve">' + x(o.v) + '</t></is></c>');
+        });
+        rows.push('<row r="' + (ri + 1) + '"' + (r.h ? ' ht="' + r.h + '" customHeight="1"' : '') + '>' + cells.join('') + '</row>');
+      });
+      var xml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
+        '<sheetViews><sheetView workbookViewId="0"' + (si === 0 ? ' tabSelected="1"' : '') + '>' + (sh.freeze ? '<pane ySplit="' + sh.freeze + '" topLeftCell="A' + (sh.freeze + 1) + '" activePane="bottomLeft" state="frozen"/>' : '') + '</sheetView></sheetViews>' +
+        '<sheetFormatPr defaultRowHeight="15"/>' +
+        (sh.widths ? '<cols>' + sh.widths.map(function (w, i) { return '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + w + '" customWidth="1"' + (sh.colStyle && sh.colStyle[i] ? ' style="' + sh.colStyle[i] + '"' : '') + '/>'; }).join('') + '</cols>' : '') +
+        '<sheetData>' + rows.join('') + '</sheetData>' +
+        (sh.merges && sh.merges.length ? '<mergeCells count="' + sh.merges.length + '">' + sh.merges.map(function (m) { return '<mergeCell ref="' + m + '"/>'; }).join('') + '</mergeCells>' : '') +
+        (sh.validations && sh.validations.length ? '<dataValidations count="' + sh.validations.length + '">' + sh.validations.map(function (v) {
+          return '<dataValidation type="list" allowBlank="1" showErrorMessage="1" sqref="' + v.ref + '"><formula1>' + x(v.list) + '</formula1></dataValidation>'; }).join('') + '</dataValidations>' : '') +
+        hf + '</worksheet>';
+      files.push({ name: 'xl/worksheets/sheet' + (si + 1) + '.xml', data: enc.encode(xml) });
+    });
+    var wbXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>' +
+      sheets.map(function (s, i) { return '<sheet name="' + x(s.name) + '" sheetId="' + (i + 1) + '" r:id="rId' + (i + 1) + '"/>'; }).join('') + '</sheets></workbook>';
+    var rels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+      sheets.map(function (s, i) { return '<Relationship Id="rId' + (i + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet' + (i + 1) + '.xml"/>'; }).join('') +
+      '<Relationship Id="rId' + (sheets.length + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>';
+    var ct = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>' +
+      '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' +
+      sheets.map(function (s, i) { return '<Override PartName="/xl/worksheets/sheet' + (i + 1) + '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'; }).join('') + '</Types>';
+    var root = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>';
+    return zip([{ name: '[Content_Types].xml', data: enc.encode(ct) }, { name: '_rels/.rels', data: enc.encode(root) }, { name: 'xl/workbook.xml', data: enc.encode(wbXml) },
+      { name: 'xl/_rels/workbook.xml.rels', data: enc.encode(rels) }, { name: 'xl/styles.xml', data: enc.encode(stylesXml) }].concat(files));
+  }
+  return { build: build, col: col, zip: zip };
+})();
+
+/* ---------- baca file Excel (.xlsx) / CSV di browser tanpa library luar ---------- */
+var XLSX_READ = (function () {
+  function u16(b, o) { return b[o] | (b[o + 1] << 8); }
+  function u32(b, o) { return (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0; }
+  function inflate(data) {
+    if (typeof DecompressionStream === 'undefined') return Promise.reject(new Error('Browser tidak mendukung membaca .xlsx. Simpan sebagai CSV lalu unggah.'));
+    var ds = new DecompressionStream('deflate-raw'), w = ds.writable.getWriter(); w.write(data); w.close();
+    return new Response(ds.readable).arrayBuffer().then(function (ab) { return new Uint8Array(ab); });
+  }
+  function unzip(buf) {
+    var b = new Uint8Array(buf), e = -1;
+    for (var i = b.length - 22; i >= Math.max(0, b.length - 70000); i--) if (u32(b, i) === 0x06054b50) { e = i; break; }
+    if (e < 0) throw new Error('File bukan .xlsx yang valid.');
+    var n = u16(b, e + 10), off = u32(b, e + 16), files = {}, dec = new TextDecoder();
+    for (var k = 0; k < n; k++) {
+      var method = u16(b, off + 10), csize = u32(b, off + 20), nlen = u16(b, off + 28), xlen = u16(b, off + 30), clen = u16(b, off + 32), lo = u32(b, off + 42);
+      var name = dec.decode(b.subarray(off + 46, off + 46 + nlen));
+      var ds = lo + 30 + u16(b, lo + 26) + u16(b, lo + 28);
+      files[name] = { m: method, d: b.subarray(ds, ds + csize) };
+      off += 46 + nlen + xlen + clen;
+    }
+    return files;
+  }
+  function text(files, name) {
+    var f = files[name]; if (!f) return Promise.resolve('');
+    return (f.m === 0 ? Promise.resolve(f.d) : inflate(f.d)).then(function (u) { return new TextDecoder().decode(u); });
+  }
+  function unesc(s) { return s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#(\d+);/g, function (m, d) { return String.fromCharCode(+d); }).replace(/&amp;/g, '&'); }
+  function colIdx(ref) { var m = /^([A-Z]+)/.exec(ref), n = 0; for (var i = 0; i < m[1].length; i++) n = n * 26 + m[1].charCodeAt(i) - 64; return n - 1; }
+  function tAll(x) { var o = '', re = /<t[^>]*>([\s\S]*?)<\/t>/g, m; while ((m = re.exec(x))) o += m[1]; return unesc(o); }
+  /* hasil: [{name, rows:[[...]]}] (nilai sel: string atau number) */
+  function readXlsx(buf) {
+    var files = unzip(buf);
+    return Promise.all([text(files, 'xl/workbook.xml'), text(files, 'xl/_rels/workbook.xml.rels'), text(files, 'xl/sharedStrings.xml'), text(files, 'xl/styles.xml')]).then(function (t) {
+      var ss = [], re = /<si>([\s\S]*?)<\/si>/g, m;
+      while ((m = re.exec(t[2]))) ss.push(tAll(m[1]));
+      var rel = {}; (t[1].match(/<Relationship [^>]+>/g) || []).forEach(function (r) { var id = /Id="([^"]+)"/.exec(r), tg = /Target="([^"]+)"/.exec(r); if (id && tg) rel[id[1]] = tg[1].replace(/^\/?xl\//, '').replace(/^\//, ''); });
+      // gaya tanggal → sel angka di kolom bergaya tanggal diubah menjadi tanggal
+      var fmts = {}; (t[3].match(/<numFmt [^>]+>/g) || []).forEach(function (f) { var id = /numFmtId="(\d+)"/.exec(f), c = /formatCode="([^"]*)"/.exec(f); if (id && c) fmts[id[1]] = c[1]; });
+      var xfs = (/<cellXfs[^>]*>([\s\S]*?)<\/cellXfs>/.exec(t[3]) || [, ''])[1].match(/<xf [^>]*>/g) || [];
+      var isDate = xfs.map(function (x) { var id = +(/numFmtId="(\d+)"/.exec(x) || [, 0])[1]; return (id >= 14 && id <= 22) || (id >= 45 && id <= 47) || (fmts[id] && /[dy]/i.test(fmts[id].replace(/\[[^\]]*\]|"[^"]*"/g, ''))); });
+      var sheets = (t[0].match(/<sheet [^>]+>/g) || []).map(function (s) { return { name: unesc((/name="([^"]*)"/.exec(s) || [, ''])[1]), path: 'xl/' + rel[(/r:id="([^"]+)"/.exec(s) || [, ''])[1]] }; });
+      return Promise.all(sheets.map(function (sh) {
+        return text(files, sh.path).then(function (x) {
+          var rows = [], rr = /<row[^>]*?(?:\/>|>([\s\S]*?)<\/row>)/g, r;
+          while ((r = rr.exec(x))) {
+            var cells = [], cr = /<c ([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g, c;
+            while ((c = cr.exec(r[1] || ''))) {
+              var at = c[1], body = c[2] || '', ref = /r="([A-Z]+\d+)"/.exec(at), typ = (/t="(\w+)"/.exec(at) || [, ''])[1], st = +(/s="(\d+)"/.exec(at) || [, 0])[1];
+              var v = (/<v>([\s\S]*?)<\/v>/.exec(body) || [, null])[1], val;
+              if (typ === 's') val = ss[+v]; else if (typ === 'inlineStr') val = tAll(body); else if (typ === 'str' || typ === 'e') val = v == null ? '' : unesc(v);
+              else if (typ === 'b') val = v === '1' ? 'TRUE' : 'FALSE'; else if (v == null) val = ''; else { val = +v; if (isDate[st]) val = serialDate(val); }
+              cells[ref ? colIdx(ref[1]) : cells.length] = val;
+            }
+            var ri = (/r="(\d+)"/.exec(r[0]) || [, rows.length + 1])[1] - 1;
+            rows[ri] = cells;
+          }
+          for (var i = 0; i < rows.length; i++) rows[i] = rows[i] || [];
+          // sel yang di-merge: isi seluruh area dengan nilai sel kiri-atas
+          (x.match(/<mergeCell [^>]*ref="[A-Z]+\d+:[A-Z]+\d+"/g) || []).forEach(function (mc) {
+            var p = /ref="([A-Z]+)(\d+):([A-Z]+)(\d+)"/.exec(mc), c0 = colIdx(p[1]), r0 = +p[2] - 1, c1 = colIdx(p[3]), r1 = +p[4] - 1;
+            if (r1 - r0 > 5000) return;
+            var v = (rows[r0] || [])[c0];
+            if (v === undefined || v === '') return;
+            for (var r = r0; r <= r1; r++) { rows[r] = rows[r] || []; for (var c = c0; c <= c1; c++) if (rows[r][c] === undefined || rows[r][c] === '') rows[r][c] = v; }
+          });
+          return { name: sh.name, rows: rows };
+        });
+      }));
+    });
+  }
+  function serialDate(n) {
+    var d = new Date(Math.round((n - 25569) * 864e5)), p = function (x) { return String(x).padStart(2, '0'); };
+    var s = d.getUTCFullYear() + '-' + p(d.getUTCMonth() + 1) + '-' + p(d.getUTCDate());
+    var hm = d.getUTCHours() * 60 + d.getUTCMinutes();
+    return hm ? s + ' ' + p(d.getUTCHours()) + ':' + p(d.getUTCMinutes()) : s;
+  }
+  function readCsv(txt) {
+    txt = txt.replace(/^﻿/, '');
+    var first = txt.split(/\r?\n/)[0] || '', sep = (first.match(/;/g) || []).length > (first.match(/,/g) || []).length ? ';' : (first.indexOf('\t') >= 0 ? '\t' : ',');
+    var rows = [], row = [], cur = '', q = false;
+    for (var i = 0; i < txt.length; i++) {
+      var ch = txt[i];
+      if (q) { if (ch === '"') { if (txt[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += ch; }
+      else if (ch === '"') q = true; else if (ch === sep) { row.push(cur); cur = ''; }
+      else if (ch === '\n' || ch === '\r') { if (ch === '\r' && txt[i + 1] === '\n') i++; row.push(cur); rows.push(row); row = []; cur = ''; }
+      else cur += ch;
+    }
+    if (cur !== '' || row.length) { row.push(cur); rows.push(row); }
+    return [{ name: 'CSV', rows: rows }];
+  }
+  function readFile(file) {
+    return file.arrayBuffer().then(function (buf) {
+      if (/\.csv$|\.txt$/i.test(file.name)) return readCsv(new TextDecoder().decode(buf));
+      if (/\.xls$/i.test(file.name)) throw new Error('Format .xls lama belum didukung. Simpan ulang sebagai .xlsx atau CSV.');
+      return readXlsx(buf);
+    });
+  }
+  /* cari baris judul (≤ 15 baris pertama) yang memuat kolom-kolom dikenal → daftar objek {kolomKanonik: nilai} */
+  function toObjects(sheets, alias, need) {
+    var norm = function (s) { return String(s == null ? '' : s).toLowerCase().replace(/[^a-z0-9+]/g, ''); };   // '+' dipertahankan: H+1 ≠ H-1
+    var A = {}; Object.keys(alias).forEach(function (k) { alias[k].concat([k]).forEach(function (a) { A[norm(a)] = k; }); });
+    var best = null;
+    sheets.forEach(function (sh) {
+      for (var i = 0; i < Math.min(15, sh.rows.length); i++) {
+        var map = {}, hit = 0;
+        (sh.rows[i] || []).forEach(function (h, j) { var k = A[norm(h)]; if (k && map[k] === undefined) { map[k] = j; hit++; } });
+        var ok = need.every(function (n) { return n.split('|').some(function (x) { return map[x] !== undefined; }); });
+        if (ok && (!best || hit > best.hit)) best = { sheet: sh.name, hr: i, map: map, hit: hit, rows: sh.rows };
+      }
+    });
+    if (!best) return null;
+    var out = [];
+    for (var r = best.hr + 1; r < best.rows.length; r++) {
+      var row = best.rows[r] || [], o = { _baris: r + 1 }, any = false;
+      Object.keys(best.map).forEach(function (k) { var v = row[best.map[k]]; v = v == null ? '' : (typeof v === 'number' ? v : String(v).trim()); o[k] = v; if (v !== '') any = true; });
+      if (any) out.push(o);
+    }
+    return { sheet: best.sheet, header: best.hr + 1, cols: Object.keys(best.map), rows: out };
+  }
+  return { readFile: readFile, toObjects: toObjects };
+})();
+
+
+</script>

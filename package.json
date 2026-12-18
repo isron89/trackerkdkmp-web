@@ -1,0 +1,56 @@
+{
+  "name": "tracker-kdkmp-web",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Frontend Tracker KDKMP (Vue 3.5 + TypeScript + Vite)",
+  "type": "module",
+  "engines": {
+    "node": ">=24.24.0 <25"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\" && vue-tsc -b && vite build",
+    "preview": "vite preview",
+    "typecheck": "vue-tsc -b",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "test": "vitest run",
+    "api:types": "openapi-typescript ${API_SPEC:-../tracker-kdkmp-api/openapi.json} -o src/shared/api/schema.d.ts",
+    "api:check": "openapi-typescript ${API_SPEC:-../tracker-kdkmp-api/openapi.json} -o .api-check.d.ts && cmp -s .api-check.d.ts src/shared/api/schema.d.ts; r=$?; rm -f .api-check.d.ts; [ $r -eq 0 ] || { echo 'schema.d.ts tidak sesuai openapi.json API. Jalankan: npm run api:types'; exit 1; }",
+    "audit:prod": "npm audit --omit=dev --audit-level=high"
+  },
+  "dependencies": {
+    "openapi-fetch": "0.17.0",
+    "pinia": "4.1.0",
+    "vue": "3.5.47",
+    "vue-router": "5.7.1"
+  },
+  "devDependencies": {
+    "@eslint/js": "9.39.5",
+    "@tsconfig/node24": "24.0.6",
+    "@types/node": "24.19.5",
+    "@vitejs/plugin-vue": "6.1.1",
+    "@vue/eslint-config-typescript": "14.9.0",
+    "@vue/test-utils": "2.6.0",
+    "@vue/tsconfig": "0.9.1",
+    "eslint": "9.39.5",
+    "eslint-plugin-vue": "10.13.0",
+    "globals": "17.15.0",
+    "jsdom": "31.3.0",
+    "openapi-typescript": "7.13.0",
+    "prettier": "3.10.3",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.76.0",
+    "vite": "8.4.4",
+    "vitest": "5.1.2",
+    "vue-tsc": "3.4.1"
+  },
+  "overrides": {
+    "js-beautify": {
+      "glob": "15.0.5",
+      "editorconfig": {
+        "minimatch": "11.0.13"
+      }
+    }
+  }
+}
