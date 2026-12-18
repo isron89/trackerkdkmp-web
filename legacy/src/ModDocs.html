@@ -1,0 +1,367 @@
+<script>
+/* Modul dokumen .docx — dimuat saat tombol Dokumen dibuka (lihat loadMod di App.html) */
+/* ==========================================================
+ * DOKUMEN TRANSAKSI (.docx, bisa diedit di Word / Google Docs)
+ * Kontrak agen–KDKMP; BA serah terima barang; Invoice ke Agrinas; Surat keterangan faktur pajak
+ * Disusun di browser dari data PO, KDKMP, dan profil agen. Isian yang kosong ditandai kuning.
+ * ========================================================== */
+var DOCX = (function () {
+  var enc = new TextEncoder();
+  function x(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, ''); }
+  /* run: "teks" | {t, b, i, u, sz, hl, caps} | {br:1} | {tab:1} */
+  function run(r) {
+    if (typeof r === 'string') r = { t: r };
+    if (r.br) return '<w:r><w:br/></w:r>';
+    if (r.tab) return '<w:r><w:tab/></w:r>';
+    var p = (r.b ? '<w:b/>' : '') + (r.i ? '<w:i/>' : '') + (r.u ? '<w:u w:val="single"/>' : '') + (r.caps ? '<w:caps/>' : '') + (r.color ? '<w:color w:val="' + r.color + '"/>' : '') +
+      (r.sz ? '<w:sz w:val="' + r.sz * 2 + '"/><w:szCs w:val="' + r.sz * 2 + '"/>' : '') + (r.hl ? '<w:highlight w:val="yellow"/>' : '');
+    return '<w:r>' + (p ? '<w:rPr>' + p + '</w:rPr>' : '') + '<w:t xml:space="preserve">' + x(r.t) + '</w:t></w:r>';
+  }
+  /* paragraf: runs (array/teks), o: {al:'center'|'right'|'both', after, before, ind, hang, first, border, keep, tabs:[pos]} */
+  function P(runs, o) {
+    o = o || {}; runs = Array.isArray(runs) ? runs : [runs];
+    var pp = (o.keep ? '<w:keepNext/>' : '') + (o.border ? '<w:pBdr><w:bottom w:val="thickThinSmallGap" w:sz="18" w:space="4" w:color="000000"/></w:pBdr>' : '') +
+      (o.tabs ? '<w:tabs>' + o.tabs.map(function (t) { return '<w:tab w:val="left" w:pos="' + t + '"/>'; }).join('') + '</w:tabs>' : '') +
+      '<w:spacing w:before="' + (o.before || 0) + '" w:after="' + (o.after == null ? 80 : o.after) + '" w:line="' + (o.line || 264) + '" w:lineRule="auto"/>' +
+      (o.ind || o.hang || o.first ? '<w:ind w:left="' + (o.ind || 0) + '"' + (o.hang ? ' w:hanging="' + o.hang + '"' : '') + (o.first ? ' w:firstLine="' + o.first + '"' : '') + '/>' : '') +
+      (o.al ? '<w:jc w:val="' + o.al + '"/>' : '');
+    return '<w:p><w:pPr>' + pp + '</w:pPr>' + runs.map(run).join('') + '</w:p>';
+  }
+  /* tabel: rows = [[sel,...]], sel = teks | {p:[paragraf xml], runs, al, b, shade, w}; o: {widths:[twip], border:bool, head:bool} */
+  function T(rows, o) {
+    o = o || {}; var W = o.widths, tw = W.reduce(function (a, b) { return a + b; }, 0);
+    var bd = o.border === false ? '<w:tblBorders><w:top w:val="nil"/><w:left w:val="nil"/><w:bottom w:val="nil"/><w:right w:val="nil"/><w:insideH w:val="nil"/><w:insideV w:val="nil"/></w:tblBorders>'
+      : '<w:tblBorders>' + ['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map(function (s) { return '<w:' + s + ' w:val="single" w:sz="6" w:space="0" w:color="000000"/>'; }).join('') + '</w:tblBorders>';
+    return '<w:tbl><w:tblPr><w:tblW w:w="' + tw + '" w:type="dxa"/>' + (o.al ? '<w:jc w:val="' + o.al + '"/>' : '') + bd + '<w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="80" w:type="dxa"/><w:right w:w="80" w:type="dxa"/></w:tblCellMar></w:tblPr>' +
+      '<w:tblGrid>' + W.map(function (w) { return '<w:gridCol w:w="' + w + '"/>'; }).join('') + '</w:tblGrid>' +
+      rows.map(function (r, ri) {
+        var col = 0;
+        return '<w:tr>' + (ri === 0 && o.head ? '<w:trPr><w:tblHeader/></w:trPr>' : '') + r.map(function (c) {
+          if (c == null) c = '';
+          if (typeof c !== 'object' || Array.isArray(c)) c = { runs: c };
+          var sh = c.shade || (ri === 0 && o.head ? 'D9E2F3' : '');
+          var body = c.p ? c.p.join('') : P(Array.isArray(c.runs) ? c.runs : [{ t: c.runs, b: c.b || (ri === 0 && o.head) }], { al: c.al || (ri === 0 && o.head ? 'center' : null), after: 40, before: 40 });
+          var sp = c.span || 1, cw = W.slice(col, col + sp).reduce(function (a, b) { return a + b; }, 0); col += sp;
+          return '<w:tc><w:tcPr><w:tcW w:w="' + cw + '" w:type="dxa"/>' + (c.span ? '<w:gridSpan w:val="' + c.span + '"/>' : '') + (sh ? '<w:shd w:val="clear" w:color="auto" w:fill="' + sh + '"/>' : '') + '<w:vAlign w:val="' + (c.va || 'center') + '"/></w:tcPr>' + body + '</w:tc>';
+        }).join('') + '</w:tr>';
+      }).join('') + '</w:tbl>';
+  }
+  function build(blocks, opt) {
+    opt = opt || {};
+    var font = opt.font || 'Times New Roman', size = (opt.size || 11) * 2;
+    var doc = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body>' +
+      blocks.join('') + '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1000" w:right="1134" w:bottom="1000" w:left="1418" w:header="567" w:footer="567" w:gutter="0"/></w:sectPr></w:body></w:document>';
+    var styles = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults><w:rPrDefault><w:rPr>' +
+      '<w:rFonts w:ascii="' + font + '" w:hAnsi="' + font + '" w:cs="' + font + '" w:eastAsia="' + font + '"/><w:sz w:val="' + size + '"/><w:szCs w:val="' + size + '"/><w:lang w:val="id-ID"/></w:rPr></w:rPrDefault>' +
+      '<w:pPrDefault><w:pPr><w:spacing w:after="80" w:line="264" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>' +
+      '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>' +
+      '<w:style w:type="table" w:default="1" w:styleId="TableNormal"><w:name w:val="Normal Table"/><w:tblPr><w:tblInd w:w="0" w:type="dxa"/><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="108" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style></w:styles>';
+    var ct = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>' +
+      '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>' +
+      '<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>';
+    var rels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>' +
+      '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/></Relationships>';
+    var drels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>';
+    var core = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">' +
+      '<dc:title>' + x(opt.title || 'Dokumen') + '</dc:title><dc:creator>Tracker KDKMP</dc:creator></cp:coreProperties>';
+    var mime = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+    return XLSX_MIN.zip([{ name: '[Content_Types].xml', data: enc.encode(ct) }, { name: '_rels/.rels', data: enc.encode(rels) }, { name: 'docProps/core.xml', data: enc.encode(core) },
+      { name: 'word/document.xml', data: enc.encode(doc) }, { name: 'word/styles.xml', data: enc.encode(styles) }, { name: 'word/_rels/document.xml.rels', data: enc.encode(drels) }])
+      .then(function (b) { return new Blob([b], { type: mime }); });
+  }
+  return { P: P, T: T, build: build };
+})();
+
+/* ---------- format tanggal & angka Indonesia ---------- */
+var ID_BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+var ID_HARI = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+function idTerbilang(n) {
+  n = Math.floor(Math.abs(Number(n) || 0));
+  var s = ['', 'satu', 'dua', 'tiga', 'empat', 'lima', 'enam', 'tujuh', 'delapan', 'sembilan', 'sepuluh', 'sebelas'];
+  if (n < 12) return s[n];
+  if (n < 20) return idTerbilang(n - 10) + ' belas';
+  if (n < 100) return idTerbilang(Math.floor(n / 10)) + ' puluh' + (n % 10 ? ' ' + idTerbilang(n % 10) : '');
+  if (n < 200) return 'seratus' + (n % 100 ? ' ' + idTerbilang(n % 100) : '');
+  if (n < 1000) return idTerbilang(Math.floor(n / 100)) + ' ratus' + (n % 100 ? ' ' + idTerbilang(n % 100) : '');
+  if (n < 2000) return 'seribu' + (n % 1000 ? ' ' + idTerbilang(n % 1000) : '');
+  if (n < 1e6) return idTerbilang(Math.floor(n / 1000)) + ' ribu' + (n % 1000 ? ' ' + idTerbilang(n % 1000) : '');
+  if (n < 1e9) return idTerbilang(Math.floor(n / 1e6)) + ' juta' + (n % 1e6 ? ' ' + idTerbilang(n % 1e6) : '');
+  return idTerbilang(Math.floor(n / 1e9)) + ' miliar' + (n % 1e9 ? ' ' + idTerbilang(n % 1e9) : '');
+}
+function cap1(s) { return String(s).replace(/(^|\s)\S/g, function (m) { return m.toUpperCase(); }); }
+function pDate(s) { var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s || ''); return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : null; }
+function tglPanjang(s) { var d = pDate(s); return d ? d.getDate() + ' ' + ID_BULAN[d.getMonth()] + ' ' + d.getFullYear() : ''; }
+function hariOf(s) { var d = pDate(s); return d ? ID_HARI[d.getDay()] : ''; }
+function tglTerbilang(s) { var d = pDate(s); return d ? idTerbilang(d.getDate()) + ' ' + ID_BULAN[d.getMonth()] + ' ' + cap1(idTerbilang(d.getFullYear())) : ''; }
+function tglAngka(s) { var d = pDate(s); return d ? String(d.getDate()).padStart(2, '0') + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + d.getFullYear() : ''; }
+function romawi(m) { return ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'][m - 1] || ''; }
+function rpDec(n) { n = Number(n) || 0; var p = n.toFixed(2).split('.'); return 'Rp ' + p[0].replace(/\B(?=(\d{3})+(?!\d))/g, '.') + (p[1] !== '00' ? ',' + p[1] : ''); }
+function singkatan(nama) { return String(nama || '').replace(/^(PT|CV|KOP|KOPERASI)\.?\s+/i, '').split(/[\s.]+/).filter(Boolean).map(function (w) { return w[0]; }).join('').toUpperCase().substring(0, 5); }
+
+/* ---------- isi dokumen ---------- */
+var DOC_TYPES = [
+  ['kontrak', 'Kontrak agen dengan KDKMP', 'Surat Perjanjian Outlet LPG 3 kg antara agen (Pihak Pertama) dan KDKMP (Pihak Kedua)'],
+  ['ba', 'BA serah terima / pengiriman', 'Berita Acara Serah Terima Barang per pengiriman, sesuai qty kirim'],
+  ['invoice', 'Invoice agen ke Agrinas', 'Tagihan ke PT Agrinas Pangan Nusantara sesuai qty BA pengiriman yang dilampirkan'],
+  ['sk', 'Surat keterangan faktur pajak', 'Pernyataan agen tidak menerbitkan faktur pajak ke pangkalan']
+];
+function docV(v, ph) { return v ? { t: String(v) } : { t: ph || '……………', hl: 1 }; }
+function docB(v, ph) { var r = docV(v, ph); r.b = 1; return r; }
+function docKop(A) {
+  var P = DOCX.P;
+  return [P([{ t: A['Nama Agen'] || '……………', b: 1, sz: 16, caps: 1 }], { al: 'center', after: 0 }),
+    P([docV(A['Alamat'], 'Alamat agen')], { al: 'center', after: 0 }),
+    P([{ t: 'Telp. ' }, docV(A['Telepon'] || A['HP PIC'], 'telepon'), { t: '  •  Email: ' }, docV(A['Email'], 'email')], { al: 'center', border: 1, after: 240 })];
+}
+function docAlamatKdkmp(K) {
+  var a = [K['Alamat'], K['Desa/Kel'] && 'Desa/Kel. ' + K['Desa/Kel'], K['Kecamatan'] && 'Kec. ' + K['Kecamatan'], K['Kab/Kota']].filter(Boolean);
+  return a.join(', ');
+}
+function docTtd(left, right, o) {
+  o = o || {}; var P = DOCX.P;
+  var cell = function (c) {
+    return { va: 'top', p: [P([{ t: c.atas || '' }], { al: 'center', after: 0 }), P([{ t: c.jab || '', b: 1 }], { al: 'center', after: 0 }),
+      P([{ t: c.materai ? 'Materai 10.000' : '', i: 1, color: '999999', sz: 9 }], { al: 'center', before: 360, after: 520 }),
+      P([{ t: '( ' }, Object.assign(docV(c.nama, '………………………………'), { b: 1, u: !!c.nama }), { t: ' )' }], { al: 'center', after: 0 }),
+      P([{ t: c.ket || '', sz: 10 }], { al: 'center', after: 0 })] };
+  };
+  return DOCX.T([[cell(left), cell(right)]], { widths: [4685, 4685], border: false });
+}
+function docKontrak(D, F) {
+  var P = DOCX.P, A = F.agen, K = D.kdkmp, b = [];
+  b = b.concat(docKop(A));
+  b.push(P([{ t: 'SURAT PERJANJIAN OUTLET LPG 3 KG', b: 1, u: 1, sz: 12 }], { al: 'center', after: 0 }));
+  b.push(P([{ t: 'Nomor : ', b: 1 }, docB(F.nomor)], { al: 'center', after: 240 }));
+  b.push(P([{ t: 'Pada hari ini ' }, docV(hariOf(F.tgl)), { t: ' tanggal ' }, docV(pDate(F.tgl) && pDate(F.tgl).getDate()), { t: ' bulan ' }, docV(pDate(F.tgl) && ID_BULAN[pDate(F.tgl).getMonth()]), { t: ' tahun ' },
+    docV(pDate(F.tgl) && pDate(F.tgl).getFullYear()), { t: ' (' + (tglAngka(F.tgl) || '……') + '), kami yang bertandatangan dibawah ini :' }], { al: 'both' }));
+  b.push(P([{ t: 'I.' }, { tab: 1 }, { t: 'Agen LPG 3 kg ' }, docB(A['Nama Agen']), { t: ' (SoldTo ' + (A.SoldTo || '…') + ') beralamatkan di ' }, docV(A['Alamat']), { t: ', Telp : ' }, docV(A['Telepon'] || A['HP PIC']),
+    { t: ' dalam hal ini diwakili oleh ' }, docB(A['Penanggung Jawab']), { t: ' selaku ' }, docV(A['Jabatan'], 'jabatan'),
+    { t: ' dengan demikian bertindak untuk dan atas nama Agen LPG 3 kg tersebut di atas, selanjutnya dalam Surat Perjanjian ini disebut ' }, { t: 'PIHAK PERTAMA', b: 1 }, { t: '.' }], { al: 'both', ind: 425, hang: 425, tabs: [425] }));
+  b.push(P([{ t: 'II.' }, { tab: 1 }, { t: 'Outlet LPG 3 kg ' }, docB(K['Nama Koperasi']), { t: ' (ID ' + (K['ID'] || '') + (K['NIK Koperasi'] ? ' / ' + K['NIK Koperasi'] : '') + ') dengan pemilik/penanggung jawab ' },
+    docB(F.kPj), { t: ' NIK ' }, docV(F.kNik), { t: ' yang beralamat di ' }, docV(F.kAlamat), { t: ', Telp. ' }, docV(F.kHp),
+    { t: ' dengan demikian bertindak untuk dan atas nama Outlet LPG 3 kg tersebut di atas, selanjutnya dalam Surat Perjanjian ini disebut ' }, { t: 'PIHAK KEDUA', b: 1 }, { t: '.' }], { al: 'both', ind: 425, hang: 425, tabs: [425] }));
+  b.push(P('Selanjutnya dalam Surat Perjanjian Outlet LPG 3 kg ini, PIHAK PERTAMA dan PIHAK KEDUA secara sendiri-sendiri disebut PIHAK dan secara bersama-sama disebut PARA PIHAK.', { al: 'both' }));
+  b.push(P('PARA PIHAK terlebih dahulu menerangkan sebagai berikut:', { al: 'both' }));
+  var num = function (n, runs, lvl) { lvl = lvl || 1; var ind = lvl === 1 ? 425 : 851; return P([{ t: n }, { tab: 1 }].concat(runs), { al: 'both', ind: ind, hang: 425, tabs: [ind], after: 60 }); };
+  b.push(num('1.', ['PIHAK KEDUA telah mengajukan permohonan kepada PIHAK PERTAMA untuk menjadi Outlet LPG 3 kg dari PIHAK PERTAMA.']));
+  b.push(num('2.', ['PIHAK PERTAMA menyetujui dan menunjuk PIHAK KEDUA sebagai Outlet LPG 3 kg.']));
+  b.push(P('Berdasarkan hal-hal tersebut di atas, PARA PIHAK setuju untuk membuat dan melaksanakan perjanjian dengan syarat dan ketentuan sebagai berikut:', { al: 'both', before: 80 }));
+  b.push(num('1.', [{ t: 'Alokasi yang diberikan kepada PIHAK KEDUA maksimal sejumlah ' }, docB(F.alokasi ? fmt(F.alokasi) : ''), { t: ' tabung/bulan dan sewaktu-waktu dapat disesuaikan dengan jumlah alokasi yang diberikan PT Pertamina Patra Niaga kepada PIHAK PERTAMA.' }]));
+  b.push(num('2.', [{ t: 'Harga refill/isi ulang LPG 3 kg dari PIHAK PERTAMA sebesar ' }, docB(F.harga ? rpDec(F.harga) : ''), { t: '/tabung sesuai dengan SK Pemda setempat.' }]));
+  b.push(num('3.', ['PARA PIHAK menyetujui kewajiban PIHAK KEDUA sebagai Outlet LPG 3 kg yaitu:']));
+  var kw = [
+    'Bekerjasama secara baik dengan PIHAK PERTAMA untuk kelancaran penyaluran dan distribusi LPG 3 kg dalam rangka memenuhi kebutuhan masyarakat.',
+    'Aktif dan bertanggung jawab dalam pengusahaan dan pelayanan kepada konsumen serta menjaga citra PIHAK PERTAMA dan PT Pertamina Patra Niaga terhadap masyarakat dengan menjamin pelayanan yang memuaskan dan optimal bagi para konsumen.',
+    'Mempunyai perizinan sebagaimana yang ditentukan oleh peraturan perundang-undangan yang berlaku seperti Nomor Induk Berusaha (NIB) dengan kode KBLI yang dipersyaratkan dan perizinan lainnya.',
+    'Menyediakan tempat/gudang yang memenuhi persyaratan keselamatan untuk penyimpanan LPG 3 kg. Satu lokasi/alamat hanya dapat digunakan untuk satu Outlet LPG 3 kg.',
+    'Memasang PAPAN OUTLET LPG 3 kg sesuai standar di lokasi outlet terdaftar, pada posisi menghadap keluar dan setiap saat jelas terlihat oleh umum.',
+    'Memiliki tabung LPG 3 kg sendiri guna keperluan operasional atau perputaran/rolling tabung.',
+    'Menyediakan alat pemadam kebakaran (APAR), timbangan dan wadah untuk tes kebocoran.',
+    'Menjaga kualitas, kuantitas, serta keutuhan tabung LPG 3 kg dan aksesoris yang akan didistribusikan/dijual ke konsumen dan tidak membanting/melempar tabung LPG 3 kg.',
+    'Melayani konsumen yang meminta dilakukan penimbangan isi dan pengecekan kebocoran tabung LPG 3 kg.',
+    [{ t: 'Menjual LPG 3 kg sesuai dengan Harga Eceran Tertinggi (HET) ' }, docB(F.het ? rpDec(F.het) : ''), { t: '/tabung yang ditetapkan Pemerintah Daerah setempat.' }],
+    'Mengutamakan penjualan LPG 3 kg langsung kepada pengguna Rumah Tangga, Usaha Mikro, Petani Sasaran dan Nelayan Sasaran atau sesuai peruntukan yang ditetapkan Pemerintah.',
+    'Memaksimalkan penjualan LPG 3 kg kepada konsumen langsung Rumah Tangga atau Usaha Mikro serta melakukan pembatasan penjualan ke Pengecer paling banyak 10% dari alokasi penerimaan harian atau sesuai dengan aturan terbaru dari Pemerintah.',
+    'Pembayaran dari PIHAK KEDUA kepada PIHAK PERTAMA wajib dilakukan secara cashless (menggunakan aplikasi penebusan produk LPG 3 kg yang disediakan oleh bank persepsi atau yang bekerjasama dengan PT Pertamina Patra Niaga).',
+    'Dalam menjalankan transaksi cashless pada poin (m), PIHAK KEDUA wajib menggunakan rekening bank atas nama sendiri atau sekurang-kurangnya merupakan rekening anggota keluarga dan dapat dilakukan validasi dengan Kartu Keluarga apabila diperlukan.',
+    'Memiliki handphone yang dapat digunakan untuk mendukung sistem pencatatan transaksi penjualan LPG 3 kg melalui Merchant Apps Pertamina (MAP) dan tidak diperbolehkan memberikan User dan Password MAP kepada pihak Agen maupun pihak manapun. PIHAK KEDUA dapat berkoordinasi kepada PIHAK PERTAMA atau PT Pertamina Patra Niaga maupun layanan Pertamina Contact Center 135 apabila terdapat kendala.',
+    'Melakukan pencatatan setiap transaksi dengan NIK konsumen yang melakukan pembelian LPG 3 kg melalui Merchant Apps Pertamina (MAP) dan membantu pendaftaran konsumen yang belum terdata serta menjaga kerahasiaan data konsumen.',
+    'Bagi Outlet LPG 3 kg yang berada di wilayah terkendala sinyal, wajib membuat laporan tertulis terkait kondisi wilayahnya dan tetap melakukan pencatatan transaksi pada Logbook (sampai dengan adanya ketentuan lainnya) sesuai format terbaru dan menyampaikan copy/salinan Logbook kepada PIHAK PERTAMA pada kesempatan pertama setelah bulan berakhir serta menyimpannya untuk arsip minimal 5 tahun.',
+    'Administrasi transaksi LPG 3 kg dari PIHAK PERTAMA ke PIHAK KEDUA harus lengkap dan rapi, serta harus dapat diperlihatkan apabila ada pemeriksaan dari PT Pertamina Patra Niaga dan atau Lembaga/Badan Pemerintah yang terkait.',
+    'PIHAK KEDUA dilarang menimbun LPG 3 kg dengan tujuan untuk memperoleh keuntungan pribadi, pihak lain atau yang dapat menyebabkan kelangkaan LPG 3 kg.',
+    'Dilarang melakukan atau terlibat membantu pihak lain mengurangi, memindahkan/mengoplos isi LPG 3 kg ke tabung lain. Apabila PIHAK KEDUA terbukti melakukan hal tersebut, maka hal tersebut menjadi tanggung jawab PIHAK KEDUA tanpa melibatkan PIHAK PERTAMA, dan akan dilakukan penghentian pasokan LPG 3 kg serta dilakukan Pemutusan Hubungan Usaha (PHU).',
+    'Tidak diperbolehkan untuk mengambil atau membeli LPG 3 kg dari Agen lain/Outlet lain untuk dijual kembali kecuali atas persetujuan PT Pertamina Patra Niaga.',
+    'Tidak diperbolehkan untuk menjual produk LPG lainnya selain produk LPG Pertamina.',
+    'PIHAK KEDUA tidak menjual atau memperdagangkan jatah alokasi outletnya kepada outlet lain dan atau memindahtangankan outlet kepada pihak lain.'];
+  kw.forEach(function (t, i) { b.push(num(String.fromCharCode(97 + i) + '.', Array.isArray(t) ? t : [t], 2)); });
+  b.push(num('4.', ['Pelanggaran terhadap ketentuan ini yang dilakukan PIHAK KEDUA akan diberikan sanksi mulai dari pemotongan alokasi sampai dengan Pemutusan Hubungan Usaha (PHU).']));
+  b.push(num('5.', ['Apabila PIHAK KEDUA melakukan pelanggaran hukum yang berkaitan dengan aturan penyaluran LPG 3 kg, menjadi tanggung jawab sepenuhnya PIHAK KEDUA, serta membebaskan PIHAK PERTAMA dan PT Pertamina Patra Niaga dari konsekuensi hukum akibat kelalaian atau kesalahan PIHAK KEDUA.']));
+  b.push(num('6.', ['Apabila dikemudian hari terdapat perubahan peraturan/kebijakan terkait LPG 3 kg, maka Surat Perjanjian ini akan dilakukan perubahan/adendum sesuai sebagaimana mestinya.']));
+  b.push(num('7.', [{ t: 'Surat Perjanjian ini berlaku terhitung mulai tanggal ' }, docB(tglPanjang(F.mulai)), { t: ' sampai dengan tanggal ' }, docB(tglPanjang(F.akhir)), { t: '.' }]));
+  b.push(P([{ t: 'Surat Perjanjian Outlet LPG 3 kg ini dibuat rangkap 2 (dua) dan ditandatangani oleh PARA PIHAK di atas materai yang cukup di ' }, docV(F.kota), { t: ' pada hari dan tanggal tersebut di atas.' }], { al: 'both', before: 160, after: 240 }));
+  b.push(docTtd({ jab: 'PIHAK PERTAMA', nama: A['Penanggung Jawab'], ket: A['Nama Agen'], materai: 1 }, { jab: 'PIHAK KEDUA', nama: F.kPj, ket: K['Nama Koperasi'], materai: 1 }));
+  return b;
+}
+function docBA(D, F) {
+  var P = DOCX.P, A = F.agen, K = D.kdkmp, b = [], k = F.ship || {};
+  b = b.concat(docKop(A));
+  b.push(P([{ t: 'BERITA ACARA SERAH TERIMA BARANG', b: 1, sz: 13 }], { al: 'center', after: 0 }));
+  b.push(P([{ t: 'Nomor : ' }, docB(F.nomor)], { al: 'center', after: 240 }));
+  b.push(P([{ t: 'Pada hari ' }, docV(hariOf(F.tgl)), { t: ' tanggal ' }, docV(tglTerbilang(F.tgl)), { t: ', telah dilakukan serah terima barang antara:' }], { al: 'both' }));
+  var row = function (l, v) { return [{ runs: [{ t: l }] }, { runs: [{ t: ': ' }].concat(Array.isArray(v) ? v : [v]) }]; };
+  b.push(P([{ t: 'Pihak yang Menyerahkan', b: 1 }], { before: 120, after: 40, keep: 1 }));
+  b.push(DOCX.T([row('Nama Agen', docV(A['Nama Agen'])), row('Nama PIC Agen', docV(A['PIC'] || A['Penanggung Jawab'])), row('Nomor HP PIC', docV(A['HP PIC'] || A['Telepon'])), row('Alamat Agen', docV(A['Alamat']))], { widths: [2400, 6970], border: false }));
+  b.push(P([{ t: 'Pihak yang Menerima', b: 1 }], { before: 160, after: 40, keep: 1 }));
+  b.push(DOCX.T([row('Nama KDKMP', docV(K['Nama Koperasi'])), row('Nama PIC KDKMP', docV(F.kPic)), row('Nomor HP PIC', docV(F.kHp)), row('Alamat KDKMP', docV(F.kAlamat))], { widths: [2400, 6970], border: false }));
+  b.push(P([{ t: 'Dengan rincian barang yang dilakukan serah terima adalah sebagai berikut' }, { t: F.noPo ? ' (PO Agrinas No. ' + F.noPo + (F.ke ? ', pengiriman ke-' + F.ke : '') + ')' : '' }, { t: ':' }], { before: 160, al: 'both' }));
+  var q = F.qty ? fmt(F.qty) : '';
+  b.push(DOCX.T([['No.', 'Nama Barang', 'Jumlah', 'Keterangan'],
+    [{ runs: '1.', al: 'center' }, 'Refill LPG 3 kg*', { runs: [docV(q)], al: 'center' }, { runs: 'Konsinyasi', al: 'center' }],
+    [{ runs: '2.', al: 'center' }, 'Tabung LPG 3 kg**', { runs: [docV(q)], al: 'center' }, { runs: 'Dipinjamkan', al: 'center' }]], { widths: [900, 4300, 1800, 2370], head: true }));
+  b.push(P([{ t: '*Konsinyasi dengan pembayaran bersyarat (term of payment)', sz: 9 }], { after: 0, before: 40 }));
+  b.push(P([{ t: '**Dipinjamkan oleh Agen sampai dengan dilakukan pembayaran oleh KDKMP', sz: 9 }], { after: 200 }));
+  b.push(P('Demikian berita acara ini dibuat dengan sebenar-benarnya dan untuk dipergunakan sebagaimana mestinya.', { al: 'both', after: 240 }));
+  b.push(P([docV(F.kota), { t: ', ' + (tglPanjang(F.tgl) || '……………') }], { after: 120 }));
+  b.push(docTtd({ jab: A['Nama Agen'] || 'Agen', nama: A['PIC'] || A['Penanggung Jawab'], ket: 'Pihak yang Menyerahkan' }, { jab: K['Nama Koperasi'] || 'KDKMP', nama: F.kPic, ket: 'Pihak yang Menerima' }));
+  return b;
+}
+function docInvoice(D, F) {
+  var P = DOCX.P, A = F.agen, b = [], ships = F.ships || [];
+  var qty = ships.reduce(function (a, k) { return a + (Number(k.qty) || 0); }, 0), total = Math.round(qty * (Number(F.harga) || 0) * 100) / 100;
+  b.push(DOCX.T([[{ va: 'top', p: [P([{ t: A['Nama Agen'] || '……', b: 1, caps: 1 }], { after: 0 }), P([docV(A['Alamat'], 'Alamat agen')], { after: 0 })] },
+    { va: 'top', p: [P([{ t: 'INVOICE', b: 1, sz: 22 }], { al: 'right', after: 0 })] }]], { widths: [6170, 3200], border: false }));
+  b.push(P('', { border: 1, after: 160 }));
+  var row = function (l, v) { return [{ runs: [{ t: l }] }, { runs: [{ t: ': ' }].concat(Array.isArray(v) ? v : [v]) }]; };
+  b.push(DOCX.T([row('No. Invoice', docV(F.nomor)), row('No. PO', docV(F.noPo)), row('Tanggal', docV(tglPanjang(F.tgl))),
+    row('Lampiran', { t: ships.length + ' lembar BA Serah Terima Barang' })], { widths: [2000, 7370], border: false }));
+  b.push(P('Ditagihkan Kepada:', { before: 200, after: 0 }));
+  b.push(P([{ t: 'PT. AGRINAS PANGAN NUSANTARA', b: 1 }], { after: 160 }));
+  b.push(DOCX.T([['No.', 'Nama Barang', 'Qty', 'Harga Satuan', 'Jumlah'],
+    [{ runs: '1.', al: 'center' }, 'LPG beserta isi 3 kg', { runs: [docV(qty ? fmt(qty) + ' tabung' : '')], al: 'center' }, { runs: [docV(F.harga ? rpDec(F.harga) : '')], al: 'right' }, { runs: [docV(total ? rpDec(total) : '')], al: 'right' }],
+    [{ span: 4, runs: [{ t: 'Total Tagihan', b: 1 }], al: 'right' }, { runs: [docB(total ? rpDec(total) : '')], al: 'right', shade: 'F2F2F2' }]].map(function (r) { return r; }), { widths: [700, 3300, 1500, 1900, 1970], head: true }));
+  b.push(P([{ t: 'Terbilang: ' }, { t: total ? cap1(idTerbilang(Math.floor(total))) + ' rupiah' : '……', i: 1 }], { before: 80, after: 200 }));
+  if (ships.length) {
+    b.push(P([{ t: 'Rincian BA Serah Terima Barang yang dilampirkan', b: 1 }], { after: 60, keep: 1 }));
+    b.push(DOCX.T([['No.', 'No BA Penyerahan Barang', 'Tanggal Serah Terima', 'KDKMP', 'Qty (tabung)']].concat(ships.map(function (k, i) {
+      return [{ runs: String(i + 1) + '.', al: 'center' }, { runs: [docV(k.ba)] }, { runs: tglPanjang(String(k.waktu || k.tgl || '').substring(0, 10)) || '-', al: 'center' }, D.kdkmp['Nama Koperasi'] || '', { runs: fmt(Number(k.qty) || 0), al: 'center' }];
+    })), { widths: [700, 2600, 2000, 2770, 1300], head: true }));
+  }
+  b.push(P([{ t: 'Metode Pembayaran', b: 1, u: 1 }], { before: 240, after: 40 }));
+  b.push(DOCX.T([row('Bank', docV(A['Bank'])), row('No. Rekening', docV(A['No Rekening'])), row('Atas Nama', docV(A['Atas Nama Rekening'] || A['Nama Agen']))], { widths: [2000, 7370], border: false }));
+  b.push(P([{ t: 'Contact Person', b: 1, u: 1 }], { before: 200, after: 40 }));
+  b.push(DOCX.T([row('Email', docV(A['Email'])), row('No. HP', docV(A['HP PIC'] || A['Telepon']))], { widths: [2000, 7370], border: false }));
+  b.push(DOCX.T([['', { va: 'top', p: [P([{ t: A['Nama Agen'] || '', b: 1 }], { al: 'center', before: 360, after: 0 }), P([{ t: (A['Jabatan'] || 'Direktur') + ',', b: 1 }], { al: 'center', after: 0 }),
+    P([{ t: 'Materai 10.000', i: 1, color: '999999', sz: 9 }], { al: 'center', before: 360, after: 520 }), P([Object.assign(docV(A['Penanggung Jawab'], '………………………………'), { b: 1, u: !!A['Penanggung Jawab'] })], { al: 'center' })] }]], { widths: [4685, 4685], border: false }));
+  return b;
+}
+function docSK(D, F) {
+  var P = DOCX.P, A = F.agen, b = [];
+  b = b.concat(docKop(A));
+  var row = function (l, v) { return [{ runs: [{ t: l }] }, { runs: [{ t: ': ' }].concat(Array.isArray(v) ? v : [v]) }]; };
+  b.push(DOCX.T([row('Nomor', docV(F.nomor)), row('Lampiran', { t: '-' }), row('Perihal', { t: 'Surat Keterangan' })], { widths: [1300, 8070], border: false }));
+  b.push(P('Kepada Yth.', { before: 240, after: 0 }));
+  b.push(P('PT. Agrinas Pangan Nusantara', { after: 0 }));
+  b.push(P('Di Tempat', { after: 240 }));
+  b.push(P('Dengan hormat,', { after: 160 }));
+  b.push(P([{ t: 'Melalui surat ini, kami selaku agen resmi menerangkan dan menyatakan bahwa ' }, docB(A['Nama Agen']), { t: ' tidak pernah menerbitkan Faktur Pajak (Faktur Pajak Standar/Komersial) kepada seluruh pangkalan', b: 1 },
+    { t: ' di bawah naungan atau jaringan distribusi kami.' }], { al: 'both', after: 160 }));
+  b.push(P('Demikian surat keterangan ini kami buat untuk dapat dipergunakan sebagaimana mestinya.', { al: 'both', after: 0 }));
+  b.push(P('Atas perhatian dan kerja samanya, kami ucapkan terima kasih.', { al: 'both', after: 360 }));
+  b.push(P([docV(F.kota), { t: ', ' + (tglPanjang(F.tgl) || '……………') }], { after: 0 }));
+  b.push(P([{ t: A['Nama Agen'] || '' }], { after: 900 }));
+  b.push(P([Object.assign(docV(A['Penanggung Jawab'], '………………………………'), { b: 1, u: !!A['Penanggung Jawab'] })], { after: 0 }));
+  b.push(P([{ t: A['Jabatan'] || '' }]));
+  return b;
+}
+
+/* ---------- dialog "Dokumen" ---------- */
+var DOCF = null;
+var AGEN_FIELDS = [['Nama Agen', 'Nama agen (sesuai akta)'], ['Alamat', 'Alamat lengkap'], ['Kota', 'Kota (tempat tanda tangan)'], ['Telepon', 'Telepon kantor'], ['Email', 'Email'],
+  ['Penanggung Jawab', 'Nama penanggung jawab / direktur'], ['Jabatan', 'Jabatan penanggung jawab'], ['PIC', 'Nama PIC pengiriman'], ['HP PIC', 'No HP PIC'],
+  ['Bank', 'Bank'], ['No Rekening', 'No rekening'], ['Atas Nama Rekening', 'Atas nama rekening'], ['NPWP', 'NPWP (opsional)']];
+function ensureDocModal() {
+  if ($('#mDoc')) return;
+  document.body.insertAdjacentHTML('beforeend', '<div class="modal" id="mDoc"><div class="box doc-box"><h3 id="dcTitle">Dokumen</h3><div class="hint" id="dcSub" style="margin-top:0"></div>' +
+    '<div class="doc-types" id="dcTypes"></div><div id="dcForm"></div>' +
+    '<details class="doc-prof" id="dcProf"><summary>🏢 Profil agen (kop surat, penanggung jawab, rekening)</summary><div id="dcProfBody"></div></details>' +
+    '<div class="hint" id="dcMsg" role="status"></div>' +
+    '<div class="ue-act"><span class="hint" style="flex:1;margin:0">Isian kosong ditandai <mark>kuning</mark> di dokumen dan bisa dilengkapi di Word / Google Docs.</span><button type="button" class="btn" id="dcClose">Tutup</button><button type="button" class="btn pri" id="dcGo">⬇ Unduh .docx</button></div></div></div>');
+  $('#dcClose').onclick = function () { $('#mDoc').classList.remove('on'); DOCF = null; };
+  $('#dcGo').onclick = docGenerate;
+}
+function openDocs(poId, type) {
+  ensureDocModal();
+  $('#mDoc').classList.add('on');
+  $('#dcForm').innerHTML = '<div style="padding:24px;text-align:center"><div class="spin" style="margin:auto"></div></div>'; $('#dcTypes').innerHTML = ''; $('#dcProfBody').innerHTML = ''; $('#dcMsg').textContent = '';
+  apiCall('getDocData', [poId]).then(function (D) {
+    var o = D.po, K = D.kdkmp, A = JSON.parse(JSON.stringify(D.agen || {}));
+    var ships = D.kirim || [], last = ships.length - 1, d = pDate(D.today), sk = singkatan(A['Nama Agen']) || 'AGEN';
+    var unit = num(o['Qty PO']) ? Math.round(num(o['Nilai PO']) / num(o['Qty PO']) * 100) / 100 : D.harga;
+    DOCF = { D: D, type: type || 'kontrak', agen: A, ship: last, inv: ships.map(function () { return true; }),
+      f: { kontrak: { nomor: '…/SPP/' + sk + '/' + romawi(d.getMonth() + 1) + '/' + d.getFullYear(), tgl: D.today, mulai: D.today, akhir: d.getFullYear() + '-12-31', alokasi: o['Qty PO'] || '', harga: '', het: '',
+          kPj: K['Nama Manajer'] || '', kNik: K['No KTP Manajer'] || '', kHp: K['No HP'] || '', kAlamat: docAlamatKdkmp(K) },
+        ba: { kPic: '', kHp: K['No HP'] || '', kAlamat: docAlamatKdkmp(K) },
+        invoice: { nomor: o['No Invoice'] || '…/' + sk + '/INV/' + romawi(d.getMonth() + 1) + '/' + d.getFullYear(), tgl: o['Tgl Tagih'] || D.today, harga: unit || '' },
+        sk: { nomor: '…/SK/' + sk + '/' + romawi(d.getMonth() + 1) + '/' + d.getFullYear(), tgl: D.today } } };
+    $('#dcTitle').textContent = '📄 Dokumen PO ' + o['No PO'];
+    $('#dcSub').innerHTML = esc(K['Nama Koperasi'] || o['Nama Koperasi']) + ' • ' + esc(o['ID KDKMP']) + ' — Agen <b>' + esc(A['Nama Agen'] || o['Agen Nama'] || '-') + '</b>' + (o['Agen SoldTo'] ? ' (SoldTo ' + esc(o['Agen SoldTo']) + ')' : '');
+    renderDocForm();
+  }).catch(function (e) { $('#dcForm').innerHTML = '<div class="card">⚠️ ' + esc(e.message) + '</div>'; });
+}
+function docField(key, label, type, val, o) {
+  o = o || {};
+  return '<div class="fld' + (o.half ? '' : '') + '"><label class="lb">' + label + '</label><input type="' + (type || 'text') + '" data-df="' + key + '" value="' + esc(val == null ? '' : val) + '"' + (o.ph ? ' placeholder="' + esc(o.ph) + '"' : '') + '>' + (o.hint ? '<div class="hint">' + o.hint + '</div>' : '') + '</div>';
+}
+function renderDocForm() {
+  var S = DOCF, D = S.D, t = S.type, f = S.f[t], ships = D.kirim || [], h = '';
+  $('#dcTypes').innerHTML = DOC_TYPES.map(function (d) { return '<button type="button" class="doc-t' + (d[0] === t ? ' on' : '') + '" data-dt="' + d[0] + '"><b>' + d[1] + '</b><small>' + d[2] + '</small></button>'; }).join('');
+  if (t === 'kontrak') {
+    h += '<div class="tx-g2">' + docField('nomor', 'Nomor surat perjanjian', 'text', f.nomor) + docField('tgl', 'Tanggal perjanjian', 'date', f.tgl) + '</div>' +
+      '<div class="tx-g2">' + docField('mulai', 'Berlaku mulai', 'date', f.mulai) + docField('akhir', 'Berlaku sampai', 'date', f.akhir) + '</div>' +
+      '<div class="tx-g3">' + docField('alokasi', 'Alokasi maks (tabung/bulan)', 'number', f.alokasi) + docField('harga', 'Harga refill agen → KDKMP (Rp)', 'number', f.harga, { ph: 'sesuai SK Pemda' }) + docField('het', 'HET (Rp/tabung)', 'number', f.het, { ph: 'sesuai SK Pemda' }) + '</div>' +
+      '<h5 class="doc-h">Pihak Kedua (KDKMP)</h5><div class="tx-g2">' + docField('kPj', 'Penanggung jawab', 'text', f.kPj) + docField('kNik', 'NIK penanggung jawab', 'text', f.kNik) + '</div>' +
+      '<div class="tx-g2">' + docField('kHp', 'Telp', 'text', f.kHp) + docField('kAlamat', 'Alamat', 'text', f.kAlamat) + '</div>';
+  } else if (t === 'ba') {
+    if (!ships.length) h += '<div class="card muted" style="padding:14px">PO ini belum punya pengiriman. Catat pengiriman di form PO (bagian 2) dulu, atau isi qty di bawah untuk BA manual.</div>';
+    else h += '<div class="fld"><label class="lb">Pengiriman</label><select data-ds="1">' + ships.map(function (k, i) {
+      return '<option value="' + i + '"' + (i === S.ship ? ' selected' : '') + '>#' + (i + 1) + ' • ' + (tglPanjang(k.tgl) || '-') + ' • ' + fmt(k.qty) + ' tabung' + (k.ba ? ' • BA ' + esc(k.ba) : '') + '</option>'; }).join('') + '</select></div>';
+    var k = ships[S.ship] || {};
+    if (f._for !== S.ship) { f._for = S.ship; f.nomor = k.ba || ''; f.tgl = String(k.waktu || k.tgl || D.today).substring(0, 10); f.qty = k.qty || ''; f.kPic = k.penerima || D.kdkmp['Nama Manajer'] || ''; }
+    h += '<div class="tx-g3">' + docField('nomor', 'No BA Penyerahan Barang', 'text', f.nomor, { ph: 'nomor BA' }) + docField('tgl', 'Tanggal serah terima', 'date', f.tgl) + docField('qty', 'Qty (tabung)', 'number', f.qty) + '</div>' +
+      '<h5 class="doc-h">Pihak yang Menerima (KDKMP)</h5><div class="tx-g2">' + docField('kPic', 'Nama PIC KDKMP', 'text', f.kPic) + docField('kHp', 'No HP PIC', 'text', f.kHp) + '</div>' + docField('kAlamat', 'Alamat KDKMP', 'text', f.kAlamat);
+  } else if (t === 'invoice') {
+    h += '<div class="tx-g3">' + docField('nomor', 'No invoice', 'text', f.nomor) + docField('tgl', 'Tanggal invoice', 'date', f.tgl) + docField('harga', 'Harga satuan (Rp/tabung)', 'number', f.harga, { hint: 'Awal: nilai PO ÷ qty PO' }) + '</div>';
+    if (!ships.length) h += '<div class="card muted" style="padding:14px">Belum ada pengiriman / BA untuk PO ini. Catat pengiriman di form PO dulu agar qty invoice terisi.</div>';
+    else {
+      var sel = ships.filter(function (k, i) { return S.inv[i]; }), q = sel.reduce(function (a, k) { return a + (Number(k.qty) || 0); }, 0);
+      h += '<div class="fld"><span class="lb">BA pengiriman yang dilampirkan & ditagihkan</span>' + ships.map(function (k, i) {
+        return '<label class="chk doc-ship"><input type="checkbox" data-di="' + i + '"' + (S.inv[i] ? ' checked' : '') + '><span>#' + (i + 1) + ' • ' + (tglPanjang(k.tgl) || '-') + ' • <b>' + fmt(k.qty) + ' tabung</b>' + (k.ba ? ' • BA ' + esc(k.ba) : ' • <span class="muted">No BA belum diisi</span>') + (k.terima ? '' : ' • <span class="badge b-warn">belum serah terima</span>') + '</span></label>';
+      }).join('') + '<div class="hint">Qty ditagihkan <b>' + fmt(q) + ' tabung</b> × ' + rpDec(f.harga) + ' = <b>' + rpDec(q * (Number(f.harga) || 0)) + '</b></div></div>';
+    }
+  } else {
+    h += '<div class="tx-g2">' + docField('nomor', 'Nomor surat', 'text', f.nomor) + docField('tgl', 'Tanggal surat', 'date', f.tgl) + '</div>';
+  }
+  $('#dcForm').innerHTML = h;
+  // profil agen
+  var A = S.agen, can = S.D.canEditProfil, miss = AGEN_FIELDS.filter(function (a) { return a[0] !== 'NPWP' && !A[a[0]]; }).length;
+  $('#dcProf').querySelector('summary').innerHTML = '🏢 Profil agen (kop surat, penanggung jawab, rekening)' + (miss ? ' <span class="badge b-warn">' + miss + ' isian kosong</span>' : ' <span class="badge b-ok">lengkap</span>');
+  if (miss && !$('#dcProf').dataset.touched) $('#dcProf').open = true;
+  $('#dcProfBody').innerHTML = '<div class="tx-g2 doc-prof-g">' + AGEN_FIELDS.map(function (a) { return '<div class="fld"><label class="lb">' + a[1] + '</label><input type="text" data-dp="' + a[0] + '" value="' + esc(A[a[0]] || '') + '"></div>'; }).join('') + '</div>' +
+    (can ? '<div class="ue-act" style="margin-top:0"><span class="hint" style="flex:1;margin:0">Profil disimpan per agen (SoldTo ' + esc(A.SoldTo || '-') + ') dan dipakai untuk semua dokumen.</span><button type="button" class="btn sm" id="dcProfSave">💾 Simpan profil agen</button></div>' :
+      '<div class="hint">Perubahan di sini hanya untuk dokumen ini (profil agen disimpan oleh akun agen / Pusat).</div>');
+  bindDocForm();
+}
+function bindDocForm() {
+  var S = DOCF, t = S.type;
+  $$('#dcTypes [data-dt]').forEach(function (b) { b.onclick = function () { S.type = b.dataset.dt; renderDocForm(); }; });
+  $$('#dcForm [data-df]').forEach(function (el) { el.oninput = function () { S.f[t][el.dataset.df] = el.value; }; if (t === 'invoice' && el.dataset.df === 'harga') el.onchange = renderDocForm; });
+  var sel = $('#dcForm [data-ds]'); if (sel) sel.onchange = function () { S.ship = Number(sel.value); renderDocForm(); };
+  $$('#dcForm [data-di]').forEach(function (c) { c.onchange = function () { S.inv[Number(c.dataset.di)] = c.checked; renderDocForm(); }; });
+  $$('#dcProfBody [data-dp]').forEach(function (el) { el.oninput = function () { S.agen[el.dataset.dp] = el.value; }; });
+  $('#dcProf').ontoggle = function () { this.dataset.touched = '1'; };
+  var sv = $('#dcProfSave');
+  if (sv) sv.onclick = function () {
+    sv.disabled = true; $('#dcMsg').textContent = 'Menyimpan profil agen…';
+    apiCall('saveAgenProfil', [S.agen.SoldTo || S.D.po['Agen SoldTo'], S.agen]).then(function (p) { S.agen = p; S.D.agen = p; $('#dcMsg').textContent = '✅ Profil agen tersimpan'; renderDocForm(); })
+      .catch(function (e) { $('#dcMsg').textContent = '⚠️ ' + e.message; }).then(function () { sv.disabled = false; });
+  };
+}
+function docGenerate() {
+  var S = DOCF; if (!S) return;
+  var D = S.D, t = S.type, f = JSON.parse(JSON.stringify(S.f[t])), o = D.po, K = D.kdkmp;
+  f.agen = S.agen; f.noPo = o['No PO']; f.kota = S.agen['Kota'] || '';
+  var blocks, name, safe = function (s) { return String(s || '').replace(/[^\w\-]+/g, '_').replace(/_+/g, '_').replace(/^_|_$/g, '').substring(0, 40); };
+  if (t === 'kontrak') { blocks = docKontrak(D, f); name = 'Kontrak_Outlet_' + safe(K['Nama Koperasi'] || o['ID KDKMP']) + '_' + safe(singkatan(S.agen['Nama Agen'])) + '.docx'; }
+  else if (t === 'ba') { var k = (D.kirim || [])[S.ship] || {}; f.ship = k; f.ke = (D.kirim || []).length > 1 ? S.ship + 1 : 0; blocks = docBA(D, f); name = 'BA_Serah_Terima_' + safe(o['No PO']) + (f.ke ? '_kirim' + f.ke : '') + '_' + safe(K['Nama Koperasi']) + '.docx'; }
+  else if (t === 'invoice') {
+    f.ships = (D.kirim || []).filter(function (k, i) { return S.inv[i]; });
+    if (!f.ships.length && (D.kirim || []).length) { $('#dcMsg').textContent = 'Pilih minimal satu BA pengiriman untuk ditagihkan.'; return; }
+    blocks = docInvoice(D, f); name = 'Invoice_' + safe(o['No PO']) + '_' + safe(f.nomor) + '.docx';
+  } else { blocks = docSK(D, f); name = 'Surat_Keterangan_Faktur_Pajak_' + safe(S.agen['Nama Agen']) + '.docx'; }
+  var b = $('#dcGo'); b.disabled = true; b.textContent = 'Menyusun…';
+  DOCX.build(blocks, { title: name.replace(/\.docx$/, ''), font: 'Times New Roman', size: 11 }).then(function (blob) { download(blob, name); $('#dcMsg').textContent = '✅ ' + name; })
+    .catch(function (e) { $('#dcMsg').textContent = '⚠️ ' + e.message; }).then(function () { b.disabled = false; b.textContent = '⬇ Unduh .docx'; });
+}
+
+
+</script>

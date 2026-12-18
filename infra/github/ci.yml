@@ -1,0 +1,27 @@
+name: ci
+on:
+  push: { branches: [main] }
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # Kontrak API: openapi.json dari repo API
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/tracker-kdkmp-api
+          path: tracker-kdkmp-api
+          token: ${{ secrets.API_REPO_TOKEN || github.token }}
+      - uses: actions/setup-node@v4
+        with: { node-version-file: .nvmrc, cache: npm }
+      - run: npm ci
+      - run: npm run api:check
+        env: { API_SPEC: tracker-kdkmp-api/openapi.json }
+      - run: npm run lint
+      - run: npx prettier --check .
+      - run: npm test
+      - run: npm run build
+      - run: npm run audit:prod
